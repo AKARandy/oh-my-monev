@@ -109,8 +109,6 @@ internal class PreparedReportService(
         val id = profile.optString("id").takeUnless { profile.isNull("id") }.orEmpty()
         if (id.isBlank()) return failed(date, "Profil peserta belum dapat dibaca.")
         api.confirmActive()
-        val writtenSnapshot = withContext(Dispatchers.IO) { store.todayDraft(date.toString()) }
-        val written = writtenSnapshot?.takeIf { it.participantId == null || it.participantId == id }
         val template = if (fillMode == ScheduleSettings.ContentSource.TEMPLATE) withContext(Dispatchers.IO) { store.template() } else null
         val templateKey = when (fillMode) {
             ScheduleSettings.ContentSource.TEMPLATE ->
@@ -118,7 +116,6 @@ internal class PreparedReportService(
             ScheduleSettings.ContentSource.AUTOMATIC -> "AUTOMATIC:" + ModelStore.VERSION
         }
         val neuralDone = fillMode == ScheduleSettings.ContentSource.AUTOMATIC &&
-            written == null &&
             neuralMarker == "$date|$id"
         val cached = withContext(Dispatchers.IO) { runCatching {
             preferences.getString("draft", null)?.let { json.decodeFromString<PreparedReport>(it) }
@@ -126,7 +123,7 @@ internal class PreparedReportService(
         if (force && neuralDone && cached?.let { it.participantId == id && it.templateKey == templateKey && it.written == null } != true) {
             withContext(Dispatchers.IO) { save(null) }
         }
-        if (!force && today() == date && cached?.date == date.toString() && cached.participantId == id && cached.written == written && cached.templateKey == templateKey && cached.sourceReadComplete && api.isCurrent()) {
+        if (!force && today() == date && cached?.date == date.toString() && cached.participantId == id && cached.written == null && cached.templateKey == templateKey && cached.sourceReadComplete && api.isCurrent()) {
             return cached.copy(sessionVersion = api.credentialVersion, reusedPreview = true)
         }
         // Mode Otomatis: draf hari ini sudah pernah dibuat — Perbarui tidak menjalankan model lagi.
@@ -134,7 +131,7 @@ internal class PreparedReportService(
             val fresh = cached?.takeIf {
                 it.date == date.toString() &&
                     it.participantId == id &&
-                    it.written == written &&
+                    it.written == null &&
                     it.templateKey == templateKey &&
                     it.draft != null &&
                     !it.sourceUnavailable &&
@@ -149,11 +146,7 @@ internal class PreparedReportService(
         val outcome: GenerationOutcome
         var material: SourceReport? = null
         var sourceUnavailable = false
-        if (written != null) {
-            sourceDate = date
-            source = "Dari tulisan Anda untuk hari ini."
-            outcome = GenerationOutcome.Generated(written.report(), GenerationTier.TEMPLATE, emptyList())
-        } else if (fillMode == ScheduleSettings.ContentSource.AUTOMATIC && !allowModelRun) {
+        if (fillMode == ScheduleSettings.ContentSource.AUTOMATIC && !allowModelRun) {
             // Pemicu otomatis tidak boleh menjalankan model: pratinjau dibuat lewat tombol Perbarui.
             return PreparedReport(date.toString(), id, date.toString(),
                 "Pratinjau otomatis belum dibuat hari ini.", null,
@@ -199,17 +192,15 @@ internal class PreparedReportService(
         } else {
             return failed(date, "Mode isian tidak dikenal.")
         }
-        if (today() != date || !api.isCurrent() || withContext(Dispatchers.IO) { store.todayDraft(date.toString()) } != writtenSnapshot) return failed(today(), "Tanggal atau peserta berubah. Perbarui pratinjau.")
+        if (today() != date || !api.isCurrent()) return failed(today(), "Tanggal atau peserta berubah. Perbarui pratinjau.")
         val draft = (outcome as? GenerationOutcome.Generated)?.draft
         val issues = if (outcome is GenerationOutcome.Failed) listOf(outcome.detail) else validationIssues(requireNotNull(draft))
         val prepared = PreparedReport(date.toString(), id, sourceDate.toString(), source,
-            draft?.let { StoredDraft(date.toString(), it.aktivitas, it.pelajaran, it.kendala) }, issues, written, material, !sourceUnavailable, sourceUnavailable, templateKey,
+            draft?.let { StoredDraft(date.toString(), it.aktivitas, it.pelajaran, it.kendala) }, issues, null, material, !sourceUnavailable, sourceUnavailable, templateKey,
             neural = (outcome as? GenerationOutcome.Generated)?.tier == GenerationTier.NEURAL)
         // Transient API failures are retryable; only material-backed results are cached.
         if (!sourceUnavailable) withContext(Dispatchers.IO) {
-            val owned = written?.copy(participantId = id)
-            if (owned != null) store.saveTodayDraft(owned)
-            save(prepared.copy(written = owned))
+            save(prepared)
             if (prepared.neural && issues.isEmpty()) {
                 preferences.edit().putString(NEURAL_DONE_KEY, "$date|$id").commit()
             }

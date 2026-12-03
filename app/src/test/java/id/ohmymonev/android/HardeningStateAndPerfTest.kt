@@ -6,15 +6,9 @@ import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
 import id.ohmymonev.android.data.AppStore
 import id.ohmymonev.android.data.ModelTransferPhase
-import id.ohmymonev.android.data.StoredDraft
-import id.ohmymonev.android.engine.SiteStatus
 import id.ohmymonev.android.engine.t5.T5Tokenizer
-import id.ohmymonev.android.schedule.ManualReportRequest
-import id.ohmymonev.android.schedule.ManualReportState
-import id.ohmymonev.android.ui.canSendManualReport
 import id.ohmymonev.core.enginecore.EngineOutcome
 import id.ohmymonev.core.enginecore.RunRecord
-import id.ohmymonev.core.enginecore.TodayState
 import java.io.File
 import java.util.UUID
 import org.junit.Assert.assertEquals
@@ -117,41 +111,5 @@ class HardeningStateAndPerfTest {
         assertFalse(delFail.busy)
         assertNull(delFail.error)
         assertEquals("locked", delFail.deleteError)
-    }
-
-    @Test
-    fun canSendManualReportCoversRetryAndAccountGuards() {
-        val draft1 = StoredDraft("2026-11-21", "a", "b", "c", "acc1")
-        val draft2 = StoredDraft("2026-11-21", "updated", "b", "c", "acc1")
-        val status = SiteStatus(
-            sessionActive = true,
-            today = TodayState.UNFILLED,
-            deadline = null,
-            days = emptyList(),
-            account = "acc1",
-            credentialVersion = 3L,
-        )
-        val reqAcc1 = ManualReportRequest(draft1, "acc1", 3L)
-        val reqAcc2 = ManualReportRequest(draft1, "acc2", 3L)
-
-        // Fresh state -> allowed
-        assertTrue(canSendManualReport(true, status, 3L, false, false, draft1, null, null, null, null))
-        // Session version mismatch -> blocked
-        assertFalse(canSendManualReport(true, status, 4L, false, false, draft1, null, null, null, null))
-        // Another account already sent identical draft -> blocked
-        assertFalse(canSendManualReport(true, status, 3L, false, false, draft1, reqAcc2, null, null, null))
-        // Completed SUBMITTED -> blocked
-        val submitted = ManualReportState.Completed(reqAcc1, "ok", EngineOutcome.SUBMITTED)
-        assertFalse(canSendManualReport(true, status, 3L, false, false, draft1, reqAcc1, submitted, null, null))
-        // LOCATION_CHECK_FAILS after site status check completed -> allowed
-        val locFail = ManualReportState.Completed(reqAcc1, "loc", EngineOutcome.LOCATION_CHECK_FAILS, recheckRequired = false)
-        assertTrue(canSendManualReport(true, status, 3L, false, false, draft1, reqAcc1, locFail, null, reqAcc1))
-        // Modified draft without recheck required -> allowed
-        val retryErr = ManualReportState.Completed(reqAcc1, "err", EngineOutcome.RETRYABLE_ERROR, recheckRequired = false)
-        assertTrue(canSendManualReport(true, status, 3L, false, false, draft2, reqAcc1, retryErr, null, null))
-        // Recheck required -> blocked until manual recheck completes on same request
-        val needRecheck = ManualReportState.Completed(reqAcc1, "err", EngineOutcome.RETRYABLE_ERROR, recheckRequired = true)
-        assertFalse(canSendManualReport(true, status, 3L, false, false, draft2, reqAcc1, needRecheck, null, null))
-        assertTrue(canSendManualReport(true, status, 3L, false, false, draft1, reqAcc1, needRecheck, reqAcc1, reqAcc1))
     }
 }

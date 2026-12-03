@@ -26,7 +26,6 @@ class IpServiceReadinessTest {
         try {
             AutoFillDelegateProvider.delegate = object : AutoFillDelegate {
                 override fun startAutoFill(context: Context) { calls++ }
-                override fun startManual(request: ManualReportRequest) = Unit
             }
             controller.get().onStartCommand(Intent(app, AutoFillService::class.java), 0, 1)
             assertEquals(1, calls)

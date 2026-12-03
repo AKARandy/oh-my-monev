@@ -8,9 +8,7 @@ import androidx.core.app.NotificationManagerCompat
 import id.ohmymonev.android.data.AppStore
 import id.ohmymonev.android.data.provenanceSummary
 import id.ohmymonev.android.data.SessionRepository
-import id.ohmymonev.android.schedule.ManualReportRequest
 import id.ohmymonev.core.enginecore.TodayState
-import id.ohmymonev.core.validator.DeliveryGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import id.ohmymonev.android.schedule.AlarmScheduler
@@ -22,7 +20,6 @@ import id.ohmymonev.core.enginecore.EngineOutcome
 import id.ohmymonev.core.enginecore.RunRecord
 import id.ohmymonev.core.generator.GenerationOutcome
 import id.ohmymonev.core.model.GenerationTier
-import id.ohmymonev.core.model.ReportDraft
 import id.ohmymonev.core.schedule.ScheduleCalculator
 import id.ohmymonev.core.schedule.ScheduleSettings
 import id.ohmymonev.core.siteprofile.DEFAULT_SITE_PROFILE
@@ -68,120 +65,6 @@ class EngineAutoFillDelegate(context: Context) : AutoFillDelegate {
         }
     }
 
-    override fun startManual(request: ManualReportRequest) {
-        id.ohmymonev.android.data.ActionLog.record(appContext, "manual.request")
-        scope.launch {
-            val store = AppStore(appContext)
-            val draft = request.draft
-            val report = ReportDraft(draft.aktivitas, draft.pelajaran, draft.kendala)
-            val sessions = SessionRepository.get(appContext)
-            fun manualRecord(
-                outcome: EngineOutcome,
-                detail: String?,
-                verification: String = "UNCONFIRMED",
-            ) = RunRecord(
-                date = draft.date,
-                attemptedAtISO = nowIso(),
-                outcome = outcome,
-                attempt = 1,
-                detail = detail,
-                trigger = "MANUAL",
-                contentSource = "AUTHORED",
-                sourceDate = draft.date,
-                reusedPreview = false,
-                lastStage = "preflight",
-                verification = verification,
-            )
-            fun complete(message: String, record: RunRecord) {
-                appendRecordSafely(store, record)
-                id.ohmymonev.android.data.ActionLog.record(appContext, "manual.complete", message)
-                AutoFillService.manualFinished(request, message, record.outcome)
-                AutoFillService.finished(appContext)
-            }
-            fun draftStillCurrent() = store.todayDraft(draft.date) == draft &&
-                draft.date == LocalDate.now(ScheduleCalculator.asiaJakarta).toString()
-            try {
-                sessions.awaitLoaded()
-                if (!id.ohmymonev.android.schedule.FeatureReadiness.read(appContext).ready) {
-                    val outcome = if (!sessions.state.value.usable) EngineOutcome.LOGIN_REQUIRED else EngineOutcome.RETRYABLE_ERROR
-                    complete("Periksa sesi dan izin aplikasi.", manualRecord(outcome, "Periksa sesi dan izin aplikasi."))
-                    return@launch
-                }
-                if (!draftStillCurrent() || sessions.state.value.version != request.sessionVersion ||
-                    (draft.participantId != null && draft.participantId != request.account)
-                ) {
-                    complete("Draf, tanggal, atau sesi berubah. Tinjau draf lagi.",
-                        manualRecord(EngineOutcome.RETRYABLE_ERROR, "Draf, tanggal, atau sesi berubah."))
-                    return@launch
-                }
-                if (!DeliveryGate().validate(report).passed) {
-                    complete("Periksa panjang setiap bagian draf.",
-                        manualRecord(EngineOutcome.SUBMIT_FAILED, "Draf tidak lolos validasi."))
-                    return@launch
-                }
-                val probe = SiteStatusProbe(appContext)
-                val date = LocalDate.parse(draft.date)
-                val status = withTimeoutOrNull(45_000) { probe.checkReminder(date, request.account) }
-                val issue = manualPreflightIssue(status, request, draftStillCurrent(), sessions.state.value.version)
-                if (issue != null) {
-                    val record = when {
-                        status?.today == TodayState.FILLED -> manualRecord(EngineOutcome.SUBMITTED, null, "CONFIRMED")
-                        status?.today == TodayState.LIBUR || status?.today == TodayState.LEAVE ->
-                            manualRecord(EngineOutcome.DAY_NOT_FILLABLE, issue, "FAILED")
-                        status?.sessionActive == false || status?.account != null && status.account != request.account ->
-                            manualRecord(EngineOutcome.LOGIN_REQUIRED, issue)
-                        else -> manualRecord(EngineOutcome.RETRYABLE_ERROR, issue)
-                    }
-                    complete(issue, record)
-                    return@launch
-                }
-                val engine = WebViewEngine(appContext, DEFAULT_SITE_PROFILE, object : WebViewEngine.Callbacks {
-                    override fun onEvent(message: String) { if (BuildConfig.DEBUG) Log.d("ohmymonev", message) }
-
-                    override fun onRunFinished(record: RunRecord) {
-                        activeEngine = null
-                        scope.launch {
-                            val verified = try {
-                                withTimeoutOrNull(45_000) { probe.checkReminder(date, request.account) }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                if (BuildConfig.DEBUG) Log.w("ohmymonev", "Pemeriksaan setelah kirim gagal", e)
-                                null
-                            }
-                            val confirmed = verified?.account == request.account && verified.today == TodayState.FILLED
-                            val finalRecord = record.copy(
-                                outcome = when {
-                                    confirmed -> EngineOutcome.SUBMITTED
-                                    record.outcome == EngineOutcome.SUBMITTED -> EngineOutcome.RETRYABLE_ERROR
-                                    else -> record.outcome
-                                },
-                                detail = if (!confirmed && record.outcome == EngineOutcome.SUBMITTED)
-                                    "Pengiriman belum terkonfirmasi. Periksa status sebelum mencoba lagi."
-                                else record.detail,
-                                trigger = "MANUAL",
-                                contentSource = "AUTHORED",
-                                sourceDate = draft.date,
-                                reusedPreview = false,
-                                verification = submissionVerification(verified, request.account),
-                            )
-                            complete(if (confirmed) "Laporan sudah terkirim." else manualSendFailure(finalRecord), finalRecord)
-                        }
-                    }
-                })
-                activeEngine = engine
-                engine.runAutomation(draft.date, report, attempt = 1,
-                    expectedSessionVersion = request.sessionVersion, draftStillCurrent = ::draftStillCurrent)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (BuildConfig.DEBUG) Log.w("ohmymonev", "Pengiriman manual gagal", e)
-                complete("Pengiriman belum dapat dikonfirmasi. Cek ulang status laporan.",
-                    manualRecord(EngineOutcome.RETRYABLE_ERROR, "Pengiriman belum dapat dikonfirmasi."))
-            }
-        }
-    }
-
     private suspend fun runCycle(factory: NotificationFactory) {
         val store = AppStore(appContext)
         val settings = TimeSettingsStore(appContext).settingsOnce()
@@ -213,14 +96,14 @@ class EngineAutoFillDelegate(context: Context) : AutoFillDelegate {
                 detail = "tidak ada internet",
                 trigger = "EMERGENCY",
                 lastStage = "preflight",
-                verification = "UNCONFIRMED",
+                verification = null,
             )
             appendRecordSafely(store, record)
             post(
                 factory,
                 NotificationFactory.NOTIF_ID_REMINDER,
                 factory.info(
-                    "oh-my-monev: tidak ada internet",
+                    "Tidak ada koneksi internet",
                     listOfNotNull(
                         "Laporan belum bisa diisi sekarang. Akan dicoba lagi otomatis.",
                         record.takeIf { it.contentSource != null }?.provenanceSummary(),
@@ -237,21 +120,28 @@ class EngineAutoFillDelegate(context: Context) : AutoFillDelegate {
         if (status.sessionActive != true || status.today != id.ohmymonev.core.enginecore.TodayState.UNFILLED) {
             val outcome = when {
                 status.sessionActive == false -> EngineOutcome.LOGIN_REQUIRED
+                status.today == id.ohmymonev.core.enginecore.TodayState.FILLED -> EngineOutcome.ALREADY_FILLED
                 status.today == id.ohmymonev.core.enginecore.TodayState.LIBUR ||
-                    status.today == id.ohmymonev.core.enginecore.TodayState.LEAVE ||
-                    status.today == id.ohmymonev.core.enginecore.TodayState.FILLED -> EngineOutcome.DAY_NOT_FILLABLE
+                    status.today == id.ohmymonev.core.enginecore.TodayState.LEAVE -> EngineOutcome.DAY_NOT_FILLABLE
                 else -> EngineOutcome.RETRYABLE_ERROR
             }
+            val detail = when (outcome) {
+                EngineOutcome.ALREADY_FILLED -> "Laporan sudah tercatat di situs Monev."
+                EngineOutcome.DAY_NOT_FILLABLE -> status.error ?: "Hari libur atau cuti."
+                else -> status.error ?: "Laporan hari ini tidak perlu diisi."
+            }
             val record = RunRecord(todayIso, nowIso(), outcome, attemptToday(store, todayIso),
-                detail = status.error ?: "Laporan hari ini tidak perlu diisi.",
-                trigger = "EMERGENCY", lastStage = "preflight", verification = "UNCONFIRMED")
+                detail = detail,
+                trigger = "EMERGENCY", lastStage = "preflight", verification = null)
             appendRecordSafely(store, record)
             if (outcome == EngineOutcome.RETRYABLE_ERROR) maybeScheduleRetry(record, store, settings)
-            if (outcome != EngineOutcome.DAY_NOT_FILLABLE) post(factory, NotificationFactory.NOTIF_ID_REMINDER,
-                factory.info("Laporan belum diisi", listOfNotNull(
-                    status.error ?: "Periksa sesi di aplikasi.",
-                    record.takeIf { it.contentSource != null }?.provenanceSummary(),
-                ).filter { it.isNotBlank() }.joinToString("\n")))
+            if (outcome != EngineOutcome.DAY_NOT_FILLABLE && outcome != EngineOutcome.ALREADY_FILLED) {
+                post(factory, NotificationFactory.NOTIF_ID_REMINDER,
+                    factory.info("Laporan belum diisi", listOfNotNull(
+                        status.error ?: "Periksa sesi di aplikasi.",
+                        record.takeIf { it.contentSource != null }?.provenanceSummary(),
+                    ).filter { it.isNotBlank() }.joinToString("\n")))
+            }
             AutoFillService.finished(appContext)
             return
         }
@@ -396,7 +286,8 @@ class EngineAutoFillDelegate(context: Context) : AutoFillDelegate {
                             )
                         }
 
-                        EngineOutcome.DAY_NOT_FILLABLE ->
+                        EngineOutcome.DAY_NOT_FILLABLE,
+                        EngineOutcome.ALREADY_FILLED ->
                             // Hari sudah terisi atau libur: jangan pernah berbunyi "belum terkirim".
                             if (BuildConfig.DEBUG) Log.d("ohmymonev", "Hari ini tidak perlu diisi (sudah terisi atau libur).")
 
@@ -485,33 +376,4 @@ internal fun submissionVerification(status: SiteStatus?, account: String?): Stri
     status.today == TodayState.FILLED -> "CONFIRMED"
     status.today == TodayState.UNKNOWN -> "UNCONFIRMED"
     else -> "FAILED"
-}
-
-internal fun manualPreflightIssue(
-    status: SiteStatus?,
-    request: ManualReportRequest,
-    draftStillCurrent: Boolean,
-    sessionVersion: Long,
-): String? = when {
-    status?.sessionActive == false -> "Sesi berakhir. Login kembali."
-    status?.account != null && status.account != request.account -> "Akun berubah. Tinjau draf lagi."
-    status?.today == TodayState.FILLED -> "Monev sudah mencatat laporan ini."
-    status?.today == TodayState.LIBUR || status?.today == TodayState.LEAVE -> "Tidak perlu mengirim laporan hari ini."
-    status?.today != TodayState.UNFILLED || status.sessionActive != true ||
-        status.account != request.account -> status?.error ?: "Status laporan belum dapat diperiksa."
-    !draftStillCurrent || status.credentialVersion != request.sessionVersion ||
-        sessionVersion != request.sessionVersion -> "Draf, tanggal, atau sesi berubah. Tinjau draf lagi."
-    else -> null
-}
-
-private fun manualSendFailure(record: RunRecord): String = when (record.outcome) {
-    EngineOutcome.LOGIN_REQUIRED -> "Sesi Monev tidak siap. Periksa sesi, lalu cek ulang status laporan."
-    EngineOutcome.LOCATION_CHECK_FAILS -> record.detail ?: "Monev belum dapat memeriksa lokasi."
-    EngineOutcome.DAY_NOT_FILLABLE -> "Formulir Monev tidak dapat diisi. Cek ulang status laporan."
-    EngineOutcome.READBACK_MISMATCH -> "Isian formulir berbeda dari draf. Cek ulang status laporan."
-    EngineOutcome.LOADING_TIMEOUT -> (record.detail ?: "Monev tidak merespons.") + " Cek ulang status laporan."
-    EngineOutcome.SUBMIT_FAILED -> if (record.detail == "Tombol kirim Monev belum aktif.")
-        "Tombol kirim Monev belum aktif. Cek ulang status laporan."
-        else "Pengiriman belum dapat dikonfirmasi. Cek ulang status laporan."
-    else -> "Pengiriman belum dapat dikonfirmasi. Cek ulang status laporan."
 }

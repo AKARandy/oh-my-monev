@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -41,7 +40,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
@@ -60,8 +58,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import id.ohmymonev.android.BuildConfig
 import id.ohmymonev.android.data.SessionRepository
 import id.ohmymonev.android.data.AppStore
-import id.ohmymonev.android.data.StoredDraft
-import id.ohmymonev.android.data.provenanceSummary
 import id.ohmymonev.android.engine.BenchStatusSite
 import id.ohmymonev.android.engine.PreparedReport
 import id.ohmymonev.android.engine.PreparedReportService
@@ -69,18 +65,12 @@ import id.ohmymonev.android.engine.SiteStatus
 import id.ohmymonev.android.engine.SiteStatusProbe
 import id.ohmymonev.core.enginecore.TodayState
 import id.ohmymonev.core.schedule.ScheduleSettings
-import id.ohmymonev.core.model.ReportDraft
-import id.ohmymonev.core.validator.DeliveryGate
 import id.ohmymonev.android.schedule.AlarmScheduler
 import id.ohmymonev.android.schedule.AutoFillService
-import id.ohmymonev.android.schedule.ManualReportRequest
 import id.ohmymonev.android.schedule.TimeSettingsStore
-import id.ohmymonev.core.enginecore.EngineOutcome
-import id.ohmymonev.core.enginecore.RunRecord
 import id.ohmymonev.core.schedule.ScheduleCalculator
 import id.ohmymonev.core.siteprofile.DEFAULT_SITE_PROFILE
 import java.time.LocalDate
-import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Job
@@ -91,7 +81,6 @@ import kotlinx.coroutines.withContext
 
 private val ID_LOCALE = Locale.forLanguageTag("id-ID")
 private val DATE_FORMAT = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", ID_LOCALE)
-private val TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
 internal fun HomeTab(
@@ -118,11 +107,11 @@ internal fun HomeTab(
                 withContext(Dispatchers.IO) {
                     (context.contentResolver.openOutputStream(uri) ?: throw java.io.IOException("Cannot open log export")).bufferedWriter().use { it.write(snapshot) }
                 }
-                android.widget.Toast.makeText(context, "Log tersimpan.", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, "Log tersimpan", android.widget.Toast.LENGTH_SHORT).show()
             } catch (_: kotlinx.coroutines.CancellationException) {
                 throw kotlinx.coroutines.CancellationException()
             } catch (_: Exception) {
-                android.widget.Toast.makeText(context, "Log tidak dapat disimpan.", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(context, "Log tidak dapat disimpan", android.widget.Toast.LENGTH_LONG).show()
             } finally { exportingLog = false }
         }
     }
@@ -133,17 +122,19 @@ internal fun HomeTab(
     var previewRequest by remember { mutableStateOf(0) }
     var statusRequest by remember { mutableStateOf(0) }
     var checkingDate by remember { mutableStateOf<String?>(null) }
-    var checkingAfter by remember { mutableStateOf<ManualReportRequest?>(null) }
     var checkedDate by remember { mutableStateOf<String?>(null) }
     var checkedVersion by remember { mutableStateOf<Long?>(null) }
-    var checkedAfter by remember { mutableStateOf<ManualReportRequest?>(null) }
     var resumeCount by remember { mutableStateOf(0) }
     var checkedOnResume by remember { mutableStateOf(0) }
     val settings by store.settings.collectAsState(initial = null)
     val updatePhase by id.ohmymonev.android.data.AppUpdateController.state.collectAsState()
 
     var todayIso by remember { mutableStateOf(LocalDate.now(ScheduleCalculator.asiaJakarta).toString()) }
+    var updateChangelog by remember { mutableStateOf<id.ohmymonev.android.data.PendingChangelog?>(null) }
     LaunchedEffect(Unit) {
+        updateChangelog = withContext(Dispatchers.IO) {
+            id.ohmymonev.android.data.AppUpdateController.consumePendingChangelog(context)
+        }
         id.ohmymonev.android.data.AppUpdateController.checkIfDue(context)
         while (true) {
             delay(60_000)
@@ -166,23 +157,13 @@ internal fun HomeTab(
     var notificationsOn by remember {
         mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
     }
-    var todayDraft by remember { mutableStateOf<StoredDraft?>(null) }
-    var draftValid by remember { mutableStateOf(false) }
-    var lastRecord by remember { mutableStateOf<RunRecord?>(null) }
     var running by remember { mutableStateOf(false) }
     var siteStatus by remember { mutableStateOf<SiteStatus?>(null) }
     var checkingStatus by remember { mutableStateOf(false) }
-    var tonightSkipped by remember { mutableStateOf(false) }
     var armedState by remember { mutableStateOf<AlarmScheduler.ArmedState?>(null) }
     var checkingArmed by remember { mutableStateOf(false) }
     var pratinjau by remember { mutableStateOf<PreparedReport?>(null) }
     var pratinjauLoading by remember { mutableStateOf(false) }
-    var editorExpanded by rememberSaveable(todayIso) { mutableStateOf(false) }
-    val manual by AutoFillService.manual.collectAsState()
-    val manualSending = manual?.sending == true
-    var confirmSend by remember { mutableStateOf<ManualReportRequest?>(null) }
-    var confirmWithIp by remember { mutableStateOf(false) }
-    var recheckedManual by remember { mutableStateOf<ManualReportRequest?>(null) }
     var infoExpanded by remember { mutableStateOf(false) }
     var diagnosticsExpanded by remember { mutableStateOf(false) }
 
@@ -267,26 +248,12 @@ internal fun HomeTab(
         }
     }
 
-    suspend fun refresh() {
-        val draft = withContext(Dispatchers.IO) { appStore.todayDraft(todayIso) }
-        todayDraft = draft
-        // "Tertulis" tidak boleh berarti "siap": draft tersimpan tetap harus lolos aturan situs.
-        draftValid = draft != null && DeliveryGate().validate(
-            ReportDraft(draft.aktivitas, draft.pelajaran, draft.kendala),
-        ).passed
-        lastRecord = withContext(Dispatchers.IO) { appStore.lastRecord() }
-        tonightSkipped = withContext(Dispatchers.IO) { appStore.isSkipped(todayIso) }
-    }
-
     /** Baca keadaan sesungguhnya dari situs: status hari ini (isi/kosong/libur) + riwayat. */
     fun refreshSiteStatus() {
         val date = LocalDate.now(ScheduleCalculator.asiaJakarta)
         val dateIso = date.toString()
-        val completed = AutoFillService.manual.value?.takeIf { !it.sending && it.request.draft.date == dateIso }
-        val attempt = completed?.request
-        if (checkingStatus && checkingDate == dateIso && checkingAfter === attempt) return
+        if (checkingStatus && checkingDate == dateIso) return
         checkingDate = dateIso
-        checkingAfter = attempt
         id.ohmymonev.android.data.ActionLog.record(context, "status.check.start")
         val request = ++statusRequest
         statusJob?.cancel()
@@ -301,23 +268,12 @@ internal fun HomeTab(
                         checkStatus(context, date)
                     } else first
                 }
-                    ?: SiteStatus(null, TodayState.UNKNOWN, null, emptyList(), "Pemeriksaan terlalu lama. Coba lagi.")
+                    ?: SiteStatus(null, TodayState.UNKNOWN, null, emptyList(), "Pemeriksaan terlalu lama. Coba lagi")
                 if (request != statusRequest || date != LocalDate.now(ScheduleCalculator.asiaJakarta)) return@launch
                 siteStatus = result
                 checkedDate = dateIso
                 checkedVersion = result.credentialVersion ?: sessionRepository.state.value.version
-                checkedAfter = attempt
                 checkedOnResume = resumeCount
-                if (completed?.outcome == EngineOutcome.LOCATION_CHECK_FAILS && attempt != null) {
-                    val current = sessionRepository.state.value
-                    if (result.sessionActive != true || result.account != attempt.account ||
-                        result.credentialVersion != current.version || result.today == TodayState.UNKNOWN
-                    ) {
-                        AutoFillService.requireManualRecheck(attempt, true)
-                    } else if (recheckedManual === attempt) {
-                        AutoFillService.requireManualRecheck(attempt, false)
-                    }
-                }
                 id.ohmymonev.android.data.ActionLog.record(context, "status.check.result",
                     "session=${result.sessionActive} state=${result.today}")
             }
@@ -341,13 +297,11 @@ internal fun HomeTab(
     DisposableEffect(Unit) {
         onDispose { previewJob?.cancel(); statusJob?.cancel() }
     }
-    val completedAttempt = manual?.takeIf { !it.sending && it.request.draft.date == todayIso }?.request
-    LaunchedEffect(session.version, session.initializing, todayIso, completedAttempt, resumeCount) {
+    LaunchedEffect(session.version, session.initializing, todayIso, resumeCount) {
         if (!session.initializing) {
             if (checkedDate != todayIso || checkedVersion != session.version ||
-                checkedAfter !== completedAttempt || checkedOnResume != resumeCount
+                checkedOnResume != resumeCount
             ) refreshSiteStatus()
-            refresh()
         }
     }
     LaunchedEffect(settings) {
@@ -362,7 +316,6 @@ internal fun HomeTab(
     LaunchedEffect(running) {
         if (running) {
             delay(15_000)
-            refresh()
             if (session.usable && notificationsOn) refreshPratinjau(allowModelRun = false)
             val s = withContext(Dispatchers.IO) { store.settingsOnce() }
             armedState = withContext(Dispatchers.IO) { AlarmScheduler.ensureArmed(context, s) }
@@ -390,26 +343,6 @@ internal fun HomeTab(
     val status = siteStatus?.takeIf {
         checkedDate == todayIso && checkedVersion == session.version
     }
-    val account = status?.account
-    val visibleDraft = todayDraft?.takeIf { it.date == todayIso &&
-        (it.participantId == null || it.participantId == account) }
-    val manualResult = manual?.takeIf {
-        !it.sending && it.request.draft.date == todayIso &&
-            (it.request.account == account ||
-                (account == null && it.outcome != EngineOutcome.SUBMITTED && it.request.sessionVersion == session.version))
-    }
-    val maySend = canSendManualReport(
-        ready = ready,
-        status = status,
-        sessionVersion = session.version,
-        checkingStatus = checkingStatus,
-        manualSending = manualSending,
-        visibleDraft = visibleDraft,
-        completedAttempt = completedAttempt,
-        manualResult = manualResult,
-        recheckedManual = recheckedManual,
-        checkedAfter = checkedAfter,
-    )
 
     val scrollState = rememberScrollState()
     Box(modifier = modifier.fillMaxSize()) {
@@ -440,11 +373,8 @@ internal fun HomeTab(
                     status?.sessionActive == false || session.signedOut -> ReportStatusLabel.LOGIN_REQUIRED
                     else -> ReportStatusLabel.UNAVAILABLE
                 },
-                canRecheck = !checkingStatus && !manualSending && !session.initializing,
-                onRecheck = {
-                    recheckedManual = manualResult?.request
-                    refreshSiteStatus()
-                },
+                canRecheck = !checkingStatus && !session.initializing,
+                onRecheck = { refreshSiteStatus() },
             )
             if (!checkingStatus && !confirmingSession && status?.today == TodayState.UNKNOWN && !status.error.isNullOrBlank()) {
                 Text(status.error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -457,72 +387,6 @@ internal fun HomeTab(
             if (status?.sessionActive == false || session.signedOut) {
                 TextButton(onClick = loggedClick("HomeTab:346", onOpenSession)) { Text("Login ke Monev") }
             }
-        }
-
-        if (manualSending) Text("Mengirim…")
-        manualResult?.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        if (account != null && (visibleDraft != null || status?.today == TodayState.UNFILLED)) {
-            DraftCard(
-                expanded = editorExpanded && !manualSending,
-                onExpandedChange = { editorExpanded = it },
-                onSaved = { scope.launch { refresh(); refreshPratinjau(true, allowModelRun = false) } },
-                savedDraft = visibleDraft,
-                account = account,
-                editable = ready && !manualSending && status?.today == TodayState.UNFILLED,
-                todayIso = todayIso,
-            )
-            if (visibleDraft != null && draftValid && status?.today == TodayState.UNFILLED) {
-                Button(
-                    onClick = loggedClick("HomeTab:363") {
-                        confirmWithIp = !locationGranted || !locationEnabled
-                        confirmSend = ManualReportRequest(visibleDraft, account, session.version)
-                    },
-                    enabled = maySend && !editorExpanded,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Kirim ke Monev") }
-            }
-        }
-        confirmSend?.let { reviewed ->
-            ConfirmManualReport(
-                locationFallback = confirmWithIp,
-                locationEnabled = locationEnabled,
-                enabled = maySend && visibleDraft == reviewed.draft &&
-                    account == reviewed.account && session.version == reviewed.sessionVersion,
-                onSend = {
-                    confirmSend = null
-                    recheckedManual = null
-                    id.ohmymonev.android.data.ActionLog.record(context, "manual.confirm")
-                    AutoFillService.startManual(context, reviewed)
-                },
-                onEnableLocation = {
-                    confirmSend = null
-                    if (!locationEnabled) {
-                        context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-                    } else if (!locationGranted) {
-                        val permanentlyDenied = locationRequested && (context as? android.app.Activity)?.let {
-                            !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
-                                it, Manifest.permission.ACCESS_FINE_LOCATION,
-                            )
-                        } == true
-                        if (!permanentlyDenied) {
-                            requestLocation()
-                        } else {
-                            context.startActivity(
-                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                    data = Uri.fromParts("package", context.packageName, null)
-                                },
-                            )
-                        }
-                    } else {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                data = Uri.fromParts("package", context.packageName, null)
-                            },
-                        )
-                    }
-                },
-                onDismiss = { confirmSend = null },
-            )
         }
 
         // Satu kartu persiapan: tutorial dan status digabung; langkah mencentang dari keadaan nyata.
@@ -542,25 +406,37 @@ internal fun HomeTab(
             onClearError = { id.ohmymonev.android.data.AppUpdateController.clearFailure() },
         )
 
-        PratinjauCard(
-            prepared = pratinjau,
-            loading = pratinjauLoading,
-            onRefresh = { refreshPratinjau(true) },
-            refreshEnabled = ready,
-            holiday = status?.today == TodayState.LIBUR,
-            loadingText = when (settings?.escalationSource) {
-                ScheduleSettings.ContentSource.TEMPLATE -> "Menyiapkan templat…"
-                ScheduleSettings.ContentSource.AUTOMATIC -> "Membuat draf otomatis…"
-                else -> "Mencari laporan Hadir…"
-            },
-            emptyMessage = when {
-                !session.usable -> "Login untuk melihat laporan."
-                !notificationsOn -> "Aktifkan notifikasi untuk melihat pratinjau."
-                else -> "Memuat pratinjau…"
-            },
-        )
+        updateChangelog?.let { changelog ->
+            UpdateChangelogDialog(changelog = changelog, onDismiss = { updateChangelog = null })
+        }
 
-        // Ringkasan malam ini: bukti alarm + apa yang akan terjadi + jalan keluar bila ingin mandiri.
+        val emergencyArmedTonight = settings?.masterEnabled == true &&
+            settings?.escalationEnabled == true &&
+            status?.today != TodayState.FILLED &&
+            status?.today != TodayState.LIBUR &&
+            status?.today != TodayState.LEAVE
+        if (emergencyArmedTonight) {
+            PratinjauCard(
+                prepared = pratinjau,
+                loading = pratinjauLoading,
+                onRefresh = { refreshPratinjau(true) },
+                refreshEnabled = ready,
+                holiday = status?.today == TodayState.LIBUR,
+                isAutomatic = settings?.escalationSource == ScheduleSettings.ContentSource.AUTOMATIC,
+                loadingText = when (settings?.escalationSource) {
+                    ScheduleSettings.ContentSource.TEMPLATE -> "Menyiapkan template…"
+                    ScheduleSettings.ContentSource.AUTOMATIC -> "Menyusun teks AI…"
+                    else -> "Mencari laporan Hadir…"
+                },
+                emptyMessage = when {
+                    !session.usable -> "Login untuk melihat laporan"
+                    !notificationsOn -> "Aktifkan notifikasi untuk melihat preview"
+                    else -> "Memuat preview…"
+                },
+            )
+        }
+
+        // Ringkasan malam ini: bukti alarm + apa yang akan terjadi.
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
@@ -569,100 +445,9 @@ internal fun HomeTab(
         ) {
             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 ScheduleStatus(armedState, onCheck = { refreshArmed() }, checking = checkingArmed)
-
-                var confirmSkip by remember { mutableStateOf(false) }
-                val hideTonightSkip = status?.today == TodayState.FILLED ||
-                    status?.today == TodayState.LIBUR || status?.today == TodayState.LEAVE
-                if (settings?.masterEnabled == true && settings?.escalationEnabled == true && !hideTonightSkip && tonightSkipped) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Text(
-                        "Dijeda untuk malam ini.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(enabled = ready, onClick = loggedClick("HomeTab:428") {
-                        scope.launch {
-                            withContext(Dispatchers.IO) { appStore.clearTonightSkip() }
-                            tonightSkipped = false
-                            if (settings?.masterEnabled == true) {
-                                withContext(Dispatchers.IO) { id.ohmymonev.android.schedule.GuardService.tryEnsure(context) }
-                            }
-                            refreshArmed()
-                        }
-                    }) { Text("Nyalakan lagi") }
-                } else if (settings?.masterEnabled == true && settings?.escalationEnabled == true && !hideTonightSkip) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    TextButton(enabled = ready, onClick = loggedClick("HomeTab:436") { confirmSkip = true }) {
-                        Text("Jeda malam ini", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                if (ready && confirmSkip) {
-                    AlertDialog(
-                        onDismissRequest = { confirmSkip = false },
-                        title = { Text("Jeda Pengisian darurat malam ini?") },
-                        text = {
-                            Text(
-                                "Alarm absen tetap mengikuti jadwal. Kirim laporan sendiri sebelum 23.59 WIB.",
-                            )
-                        },
-                        confirmButton = {
-                            TextButton(onClick = loggedClick("HomeTab:450") {
-                                confirmSkip = false
-                                scope.launch {
-                                    withContext(Dispatchers.IO) { appStore.setTonightSkip(todayIso) }
-                                    tonightSkipped = true
-                                    refreshArmed()
-                                }
-                            }) { Text("Ya, matikan") }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = loggedClick("HomeTab:460") { confirmSkip = false }) { Text("Batal") }
-                        },
-                    )
-                }
             }
         }
 
-        // Tindakan pada tulisan hari ini: hapus hanya bila ada, sebagai tautan kecil.
-        if (visibleDraft != null && !manualSending && ready) {
-            var confirmDelete by remember { mutableStateOf(false) }
-            if (confirmDelete) {
-                AlertDialog(
-                    onDismissRequest = { confirmDelete = false },
-                    title = { Text("Hapus tulisan hari ini?") },
-                    text = { Text("Aplikasi akan memakai sumber yang dipilih di Pengisian darurat.") },
-                    confirmButton = {
-                        TextButton(onClick = loggedClick("HomeTab:476") {
-                            confirmDelete = false
-                            scope.launch {
-                                withContext(Dispatchers.IO) { appStore.clearTodayDraft() }
-                                refresh()
-                                refreshPratinjau(true, allowModelRun = false)
-                            }
-                        }) { Text("Hapus") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = loggedClick("HomeTab:486") { confirmDelete = false }) { Text("Batal") }
-                    },
-                )
-            }
-            TextButton(
-                onClick = loggedClick("HomeTab:491") { confirmDelete = true },
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            ) {
-                Text("Hapus tulisan hari ini", color = MaterialTheme.colorScheme.error)
-            }
-        }
-
-        Column(
-            modifier = Modifier.fillMaxWidth().testTag("last-run"),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            LastRunRow(lastRecord)
-            lastRecord?.provenanceSummary()?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
         TextButton(onClick = loggedClick("HomeTab:499") { infoExpanded = !infoExpanded }) { Text("Tentang aplikasi", style = MaterialTheme.typography.bodyMedium) }
         if (infoExpanded) {
             DisclaimerCard(
@@ -675,7 +460,7 @@ internal fun HomeTab(
                 Text(if (diagnosticsExpanded) "Tutup alat pengujian" else "Alat pengujian")
             }
             if (diagnosticsExpanded) {
-                Text("Uji mesin memakai halaman tiruan. Tes alarm memerlukan Pengisian darurat aktif.", style = MaterialTheme.typography.bodySmall)
+                Text("Uji mesin memakai halaman tiruan. Tes alarm memerlukan Pengisian darurat aktif", style = MaterialTheme.typography.bodySmall)
                 Surface(
                     modifier = Modifier.fillMaxWidth().testTag("location-diagnostic"),
                     shape = RoundedCornerShape(16.dp),
@@ -687,7 +472,7 @@ internal fun HomeTab(
                     ) {
                         Text("Lokasi saat aplikasi tertutup", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Pilih Selalu izinkan untuk pengisian terjadwal.",
+                            "Pilih Selalu izinkan untuk pengisian terjadwal",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         OutlinedButton(
@@ -702,7 +487,7 @@ internal fun HomeTab(
                             )
                         }
                         Text(
-                            "Tidak mengirim laporan. Kunci layar setelah menjadwalkan.",
+                            "Tidak mengirim laporan. Kunci layar setelah menjadwalkan",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         TextButton(
@@ -787,13 +572,9 @@ internal fun UpdateBannerCard(
                             )
                         }
                     }
-                    val summary = phase.release.summary()
-                    if (summary.isNotBlank()) {
-                        Text(
-                            summary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    val notes = phase.release.formattedNotes()
+                    if (notes.isNotBlank()) {
+                        ChangelogLines(notes = notes, maxLines = 10)
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -832,7 +613,7 @@ internal fun UpdateBannerCard(
                     )
                     if (phase.needsPermissionHint) {
                         Text(
-                            "Izinkan pemasangan dari sumber ini di Pengaturan, lalu ketuk Pasang sekarang.",
+                            "Izinkan pemasangan dari sumber ini di Pengaturan, lalu ketuk Pasang sekarang",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -865,6 +646,52 @@ internal fun UpdateBannerCard(
                     }
                 }
                 else -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+internal fun UpdateChangelogDialog(
+    changelog: id.ohmymonev.android.data.PendingChangelog,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        modifier = Modifier.testTag("update-changelog-dialog"),
+        onDismissRequest = onDismiss,
+        title = { Text("Update v${changelog.versionName}") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                ChangelogLines(notes = changelog.notes)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = loggedClick("HomeTab:changelogOk", onDismiss)) {
+                Text("Oke")
+            }
+        },
+    )
+}
+
+@Composable
+private fun ChangelogLines(notes: String, maxLines: Int = Int.MAX_VALUE) {
+    val lines = notes.lineSequence().take(maxLines).toList()
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        lines.forEach { raw ->
+            val line = raw.trimEnd()
+            when {
+                line.isBlank() -> androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+                line.endsWith(":") -> Text(
+                    line,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                else -> Text(
+                    line,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -907,7 +734,7 @@ private fun DisclaimerCard(
             }
             when (updatePhase) {
                 id.ohmymonev.android.data.AppUpdatePhase.UpToDate -> Text(
-                    "Sudah versi terbaru.",
+                    "Sudah versi terbaru",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -923,7 +750,7 @@ private fun DisclaimerCard(
             Text(
                 "Bukan layanan resmi Kemnaker atau MagangHub. Aplikasi ini hanya mengotomatiskan " +
                     "tindakan di akunmu sendiri. Kamu tetap bertanggung jawab atas isi laporan yang " +
-                    "terkirim. Uji pengisian sebelum mengizinkan pengiriman otomatis.",
+                    "terkirim. Uji pengisian sebelum mengizinkan pengiriman otomatis",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -936,8 +763,8 @@ internal enum class ReportStatusLabel(val text: String, val color: Color) {
     SUBMITTED("Sudah terkirim", Color(0xFF17613A)),
     MISSING("Belum terkirim", Color(0xFFAA182E)),
     NOT_REQUIRED("Tidak perlu laporan", Color(0xFF5F6570)),
-    LOGIN_REQUIRED("Login untuk melanjutkan.", Color(0xFF634197)),
-    UNAVAILABLE("Status belum dapat diperiksa.", Color(0xFF815300)),
+    LOGIN_REQUIRED("Login untuk melanjutkan", Color(0xFF634197)),
+    UNAVAILABLE("Status belum dapat diperiksa", Color(0xFF815300)),
 }
 
 @Composable
@@ -945,50 +772,6 @@ internal fun ReportStatus(status: ReportStatusLabel, canRecheck: Boolean, onRech
     Text("Status laporan hari ini", style = MaterialTheme.typography.headlineMedium)
     Text(status.text, color = status.color, style = MaterialTheme.typography.bodyLarge)
     TextButton(onClick = loggedClick("HomeTab:573", onRecheck), enabled = canRecheck) { Text("Cek ulang") }
-}
-
-@Composable
-internal fun ConfirmManualReport(
-    locationFallback: Boolean,
-    locationEnabled: Boolean,
-    enabled: Boolean,
-    onSend: () -> Unit,
-    onEnableLocation: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(when {
-                !locationFallback -> "Kirim laporan hari ini ke Monev?"
-                !locationEnabled -> "Lokasi mati"
-                else -> "Lokasi tidak tersedia"
-            })
-        },
-        text = {
-            Text(if (locationFallback) {
-                "Aktifkan lokasi untuk hasil lebih akurat. Pengiriman dengan perkiraan IP belum tentu berhasil.\n\nTetap kirim dengan perkiraan IP?"
-            } else {
-                "Pastikan draf yang tersimpan sudah benar"
-            })
-        },
-        confirmButton = {
-            if (locationFallback) {
-                Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = loggedClick("HomeTab:584", onEnableLocation)) { Text("Aktifkan lokasi") }
-                    TextButton(enabled = enabled, onClick = loggedClick("HomeTab:583", onSend)) { Text("Kirim dengan IP") }
-                    TextButton(onClick = loggedClick("HomeTab:585", onDismiss)) { Text("Batal") }
-                }
-            } else {
-                TextButton(enabled = enabled, onClick = loggedClick("HomeTab:583", onSend)) { Text("Kirim ke Monev") }
-            }
-        },
-        dismissButton = {
-            if (!locationFallback) {
-                TextButton(onClick = loggedClick("HomeTab:585", onDismiss)) { Text("Batal") }
-            }
-        },
-    )
 }
 
 @Composable
@@ -1042,42 +825,6 @@ private fun ReadyRow(
     }
 }
 
-@Composable
-private fun LastRunRow(record: RunRecord?) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            "Hasil terakhir",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = record?.let {
-                plainOutcome(it) + " · " + attemptTime(it.attemptedAtISO)
-            } ?: "Belum pernah jalan.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-    }
-}
-
-private fun plainOutcome(record: RunRecord): String = when (record.outcome) {
-    EngineOutcome.SUBMITTED -> "Sudah dikirim"
-    EngineOutcome.FILL_OK -> "Sudah diisi, belum dikirim"
-    EngineOutcome.LOGIN_REQUIRED -> "Perlu login"
-    EngineOutcome.DAY_NOT_FILLABLE -> "Hari ini tidak bisa diisi"
-    EngineOutcome.LOCATION_CHECK_FAILS -> "Lokasi tidak terbaca"
-    EngineOutcome.READBACK_MISMATCH -> "Isian tidak cocok"
-    EngineOutcome.SUBMIT_FAILED -> "Gagal kirim"
-    EngineOutcome.RETRYABLE_ERROR -> "Koneksi gagal"
-    EngineOutcome.LOADING_TIMEOUT -> "Situs lama terbuka"
-    EngineOutcome.UNKNOWN -> "Hasil tidak jelas"
-}
-
-private fun attemptTime(iso: String): String = try {
-    OffsetDateTime.parse(iso).atZoneSameInstant(ScheduleCalculator.asiaJakarta).format(TIME_FORMAT) + " WIB"
-} catch (_: Exception) {
-    ""
-}
-
 /** Tampilkan jam kebakaran alarm berikutnya dalam zona WIB, teks pendek. */
 private fun formatFire(nextFireISO: String?): String {
     if (nextFireISO == null) return "?"
@@ -1088,33 +835,6 @@ private fun formatFire(nextFireISO: String?): String {
     } catch (_: Exception) {
         nextFireISO
     }
-}
-
-internal fun canSendManualReport(
-    ready: Boolean,
-    status: SiteStatus?,
-    sessionVersion: Long,
-    checkingStatus: Boolean,
-    manualSending: Boolean,
-    visibleDraft: StoredDraft?,
-    completedAttempt: ManualReportRequest?,
-    manualResult: id.ohmymonev.android.schedule.ManualReportState?,
-    recheckedManual: ManualReportRequest?,
-    checkedAfter: ManualReportRequest?,
-): Boolean {
-    val account = status?.account ?: return false
-    if (!ready || status.sessionActive != true || status.today != TodayState.UNFILLED) return false
-    if (status.credentialVersion != sessionVersion || checkingStatus || manualSending) return false
-    val attemptedByOtherAccount = completedAttempt != null &&
-        completedAttempt.draft == visibleDraft && completedAttempt.account != account
-    if (attemptedByOtherAccount) return false
-    if (manualResult == null) return true
-    if (manualResult.outcome == EngineOutcome.SUBMITTED) return false
-    val locationRetryReady = manualResult.outcome == EngineOutcome.LOCATION_CHECK_FAILS &&
-        !manualResult.recheckRequired && checkedAfter === manualResult.request
-    val modifiedDraftRetryReady = manualResult.request.draft != visibleDraft && !manualResult.recheckRequired
-    val manualRecheckReady = manualResult.request === recheckedManual && checkedAfter === manualResult.request
-    return locationRetryReady || modifiedDraftRetryReady || manualRecheckReady
 }
 
 private fun hasPermission(context: Context, permission: String): Boolean =

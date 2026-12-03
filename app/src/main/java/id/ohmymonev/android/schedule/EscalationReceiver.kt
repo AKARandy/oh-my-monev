@@ -26,7 +26,6 @@ class EscalationReceiver : BroadcastReceiver() {
             val today = java.time.LocalDate.now(id.ohmymonev.core.schedule.ScheduleCalculator.asiaJakarta)
             if (!WorkDaysStore(context).isWorkday(today)) return
             if (!settings.masterEnabled || !settings.escalationEnabled || today.dayOfWeek !in settings.escalationDays) return
-            if (id.ohmymonev.android.data.AppStore(context).isSkipped(today.toString())) return
             kotlin.coroutines.coroutineContext.ensureActive()
             AutoFillService.start(context)
         } finally {

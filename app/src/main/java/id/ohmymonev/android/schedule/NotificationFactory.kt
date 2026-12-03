@@ -89,14 +89,16 @@ class NotificationFactory(private val context: Context) {
             .build()
 
     /** Notifikasi penjaga (permanen): bukti status otomatisasi. Tanpa suara, tanpa badge. */
-    fun guard(nextFireISO: String?, skipped: Boolean, feature: String = "Jadwal fitur", error: String? = null): Notification {
+    fun guard(
+        nextFireISO: String?,
+        feature: String = "Jadwal",
+        error: String? = null,
+        today: java.time.LocalDate = java.time.LocalDate.now(WIB_OFFSET),
+    ): Notification {
         val (title, text) = when {
-            skipped -> "oh-my-monev: otomatis malam ini dimatikan" to
-                "Kamu memilih isi sendiri malam ini. Alarm menyala lagi besok."
-            error != null -> "oh-my-monev: periksa alarm" to error
-            nextFireISO != null -> "oh-my-monev: jadwal fitur berikutnya" to
-                "$feature · " + formatFire(nextFireISO) + " WIB."
-            else -> "oh-my-monev: tidak ada jadwal aktif" to
+            error != null -> "Periksa alarm" to error
+            nextFireISO != null -> "$feature berikutnya" to formatFire(nextFireISO, today)
+            else -> "Tidak ada jadwal aktif" to
                 "Periksa pilihan fitur dan hari di tab Otomatis."
         }
         return builder(CHANNEL_GUARD)
@@ -109,10 +111,14 @@ class NotificationFactory(private val context: Context) {
             .build()
     }
 
-    private fun formatFire(nextFireISO: String): String = try {
-        java.time.OffsetDateTime.parse(nextFireISO)
-            .atZoneSameInstant(java.time.ZoneOffset.ofHours(7))
-            .format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", java.util.Locale("id")))
+    private fun formatFire(nextFireISO: String, today: java.time.LocalDate): String = try {
+        val zoned = java.time.OffsetDateTime.parse(nextFireISO)
+            .atZoneSameInstant(WIB_OFFSET)
+        if (zoned.toLocalDate() == today) {
+            "Hari ini, " + zoned.format(java.time.format.DateTimeFormatter.ofPattern("HH.mm", ID_LOCALE)) + " WIB"
+        } else {
+            zoned.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM '·' HH.mm", ID_LOCALE)) + " WIB"
+        }
     } catch (_: Exception) {
         nextFireISO
     }
@@ -143,7 +149,7 @@ class NotificationFactory(private val context: Context) {
     fun autofillProgress(): Notification =
         builder(CHANNEL_AUTOFILL)
             .setOngoing(true)
-            .setContentTitle("oh-my-monev: mengisi laporan…")
+            .setContentTitle("Mengisi laporan…")
             .setContentText("Mesin sedang mengisi laporan MagangHub. Jangan tutup aplikasi.")
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
@@ -164,6 +170,9 @@ class NotificationFactory(private val context: Context) {
     )
 
     companion object {
+        private val WIB_OFFSET = java.time.ZoneOffset.ofHours(7)
+        private val ID_LOCALE = java.util.Locale.forLanguageTag("id-ID")
+
         const val CHANNEL_REMINDER = "reminder"
         const val CHANNEL_AUTOFILL = "autofill"
         const val CHANNEL_ESCALATION = "escalation"

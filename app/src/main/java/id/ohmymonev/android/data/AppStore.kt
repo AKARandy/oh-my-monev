@@ -19,10 +19,6 @@ data class ReportTemplate(val aktivitas: String, val pelajaran: String, val kend
 @Serializable
 data class SessionRecord(val active: Boolean, val checkedAtISO: String)
 
-/** Penanda "jangan ganggu malam ini": alarm otomatis dilokapi untuk tanggal tertentu. */
-@Serializable
-data class SkipMark(val date: String)
-
 /**
  * JSON-file store in filesDir. Deliberate v0.1 simplification (single account, a handful of rows);
  * Room/RLE arrives in the M5 hardening. Every read is defensive: a corrupted store degrades to
@@ -45,25 +41,8 @@ class AppStore(private val context: Context) {
         historyFile().appendText(json.encodeToString(stored) + "\n")
     }
 
-    /** Draft yang ditulis pengguna untuk tanggal tertentu (satu per hari, ditimpa). */
-    fun todayDraft(dateIso: String): StoredDraft? = synchronized(fileLock) {
-        try {
-            draftFile().takeIf { it.exists() }
-                ?.readUtf8()
-                ?.let { json.decodeFromString(StoredDraft.serializer(), it) }
-                ?.takeIf { it.date == dateIso }
-        } catch (e: Exception) {
-            android.util.Log.w("ohmymonev", "todayDraft parse gagal: $e")
-            null
-        }
-    }
-
     /** File bisa ditulis manusia/alat lain; BOM di awal file tidak boleh menggagalkan parse. */
     private fun File.readUtf8(): String = readText().removePrefix("\uFEFF")
-
-    fun saveTodayDraft(stored: StoredDraft) = synchronized(fileLock) {
-        writeAtomically(draftFile(), json.encodeToString(stored))
-    }
 
     fun sessionStatus(): SessionRecord? = runCatching {
         val preferences = context.getSharedPreferences("monev_session", Context.MODE_PRIVATE)
@@ -80,28 +59,6 @@ class AppStore(private val context: Context) {
     fun clearSessionStatus() {
         val preferences = context.getSharedPreferences("monev_session", Context.MODE_PRIVATE)
         if (!preferences.edit().putString("status", "null").commit()) throw java.io.IOException("Session removal failed")
-    }
-
-    /** Benar bila alarm otomatis untuk tanggal ini dibatalkan pengguna. */
-    fun isSkipped(dateIso: String): Boolean = synchronized(fileLock) {
-        runCatching {
-            skipFile().takeIf { it.exists() }
-                ?.readUtf8()
-                ?.let { json.decodeFromString(SkipMark.serializer(), it) }
-                ?.date == dateIso
-        }.getOrDefault(false)
-    }
-
-    fun setTonightSkip(dateIso: String) = synchronized(fileLock) {
-        writeAtomically(skipFile(), json.encodeToString(SkipMark(dateIso)))
-    }
-
-    fun clearTonightSkip() = synchronized(fileLock) {
-        skipFile().delete()
-    }
-
-    fun clearTodayDraft() = synchronized(fileLock) {
-        draftFile().delete()
     }
 
     /** Templat tetap tanpa tanggal; tidak ada yang menimpa kecuali pengguna. */
@@ -197,10 +154,8 @@ class AppStore(private val context: Context) {
 
     private fun historyFile() = File(context.filesDir, HISTORY_FILE)
     private fun recordFile() = File(context.filesDir, RECORDS_FILE)
-    private fun draftFile() = File(context.filesDir, DRAFT_FILE)
     private fun templateFile() = File(context.filesDir, TEMPLATE_FILE)
     private fun sessionFile() = File(context.filesDir, SESSION_FILE)
-    private fun skipFile() = File(context.filesDir, SKIP_FILE)
 
     private companion object {
         val fileLock = Any()
@@ -209,9 +164,7 @@ class AppStore(private val context: Context) {
         const val MAX_RECORDS_BYTES = 512_000L
         const val HISTORY_FILE = "history.jsonl"
         const val RECORDS_FILE = "records.jsonl"
-        const val DRAFT_FILE = "today-draft.json"
         const val TEMPLATE_FILE = "report-template.json"
         const val SESSION_FILE = "session.json"
-        const val SKIP_FILE = "tonight-skip.json"
     }
 }

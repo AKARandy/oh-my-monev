@@ -88,7 +88,7 @@ class GuardService : Service() {
     private fun startAsForeground() {
         val factory = NotificationFactory(this)
         factory.ensureChannels()
-        val notification = factory.guard(nextFireISO = null, skipped = false)
+        val notification = factory.guard(nextFireISO = null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceCompat.startForeground(
                 this,
@@ -101,7 +101,7 @@ class GuardService : Service() {
         }
     }
 
-    /** Perbarui isi notifikasi dari keadaan sesungguhnya (alarm OS + pilihan skip malam ini). */
+    /** Perbarui isi notifikasi dari keadaan sesungguhnya (alarm OS). */
     fun refreshContent() {
         refresh?.cancel()
         refresh = scope.launch {
@@ -110,7 +110,7 @@ class GuardService : Service() {
                     val factory = NotificationFactory(this@GuardService)
                     val settings = TimeSettingsStore(this@GuardService).settingsOnce()
                     val state = AlarmScheduler.ensureArmed(this@GuardService, settings)
-                    factory.guard(nextFireISO = state.nextFireISO, skipped = AppStoreBridge.isTodaySkipped(this@GuardService), feature = state.source, error = state.lastError)
+                    factory.guard(nextFireISO = state.nextFireISO, feature = state.source, error = state.lastError)
                 }
                 ensureActive()
                 androidx.core.app.NotificationManagerCompat.from(this@GuardService)
@@ -138,16 +138,5 @@ class GuardService : Service() {
             ReminderController.clear(context)
             context.stopService(Intent(context, GuardService::class.java))
         }
-    }
-}
-
-/** Jembatan kecil agar layanan bisa membaca pilihan "isi sendiri malam ini" tanpa ketergantungan siklus. */
-private object AppStoreBridge {
-    fun isTodaySkipped(context: Context): Boolean = try {
-        val today = java.time.LocalDate
-            .now(id.ohmymonev.core.schedule.ScheduleCalculator.asiaJakarta).toString()
-        id.ohmymonev.android.data.AppStore(context).isSkipped(today)
-    } catch (_: Exception) {
-        false
     }
 }

@@ -7,7 +7,7 @@ import kotlinx.coroutines.ensureActive
 
 /**
  * Penerima alarm isi: coba ulang (+5/+20/+60) dan alarm uji cepat.
- * Tipis: cek hari kerja, master, dan jeda malam ini, lalu start AutoFillService.
+ * Tipis: cek hari kerja dan master, lalu start AutoFillService.
  */
 class AutoFillReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -34,8 +34,6 @@ class AutoFillReceiver : BroadcastReceiver() {
         val today = java.time.LocalDate.now(id.ohmymonev.core.schedule.ScheduleCalculator.asiaJakarta)
         if (!WorkDaysStore(context).isWorkday(today)) return
         if (!settings.masterEnabled || !settings.escalationEnabled) return
-        // Pengguna membatalkan malam ini: hormati, jangan jalankan apa pun.
-        if (id.ohmymonev.android.data.AppStore(context).isSkipped(today.toString())) return
         kotlin.coroutines.coroutineContext.ensureActive()
         AutoFillService.start(context)
     }

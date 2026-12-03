@@ -119,27 +119,8 @@ class PreparedReportServiceTest {
         assertEquals(lesson, refreshed.draft?.pelajaran)
         assertEquals(obstacle, refreshed.draft?.kendala)
     }
-    @Test fun authoredTodayHasPriorityAndIsNotRewritten() = runBlocking {
-        val session = session()
-        val authored = StoredDraft(date.toString(), activity, lesson, obstacle)
-        store.saveTodayDraft(authored)
-        val result = service(session).prepare()
-        assertTrue(result.outcome() is GenerationOutcome.Generated)
-        assertEquals(activity, result.draft?.aktivitas)
-        assertEquals(0, logCalls)
-        assertEquals(participant, store.todayDraft(date.toString())?.participantId)
-    }
-    @Test fun changedAuthoredTextReplacesThePreparedDraft() = runBlocking {
-        val session = session()
-        store.saveTodayDraft(StoredDraft(date.toString(), activity, lesson, obstacle))
-        service(session).prepare()
-        val changed = activity.replace("123", "456")
-        store.saveTodayDraft(StoredDraft(date.toString(), changed, lesson, obstacle))
-        assertEquals(changed, service(session).prepare().draft?.aktivitas)
-    }
     @Test fun participantAndDateChangesNeverReuseAnOldDraft() = runBlocking {
         val session = session()
-        store.saveTodayDraft(StoredDraft(date.toString(), activity, lesson, obstacle))
         service(session).prepare()
         participant = "participant-b"
         val changed = service(session).prepare()
@@ -150,7 +131,7 @@ class PreparedReportServiceTest {
         val tomorrow = service(session).prepare()
         assertEquals(date.toString(), tomorrow.date)
         assertEquals(date.minusDays(1).toString(), tomorrow.sourceDate)
-        assertEquals(2, logCalls)
+        assertEquals(3, logCalls)
     }
     @Test fun shortMaterialFailsValidationWithoutInventingText() = runBlocking {
         val session = session()
@@ -284,18 +265,6 @@ class PreparedReportServiceTest {
         store.saveTemplate(ReportTemplate(activity, lesson.replace("Memahami", "Mempelajari"), obstacle))
         val second = service(session).prepare()
         assertNotEquals(first.draft?.pelajaran, second.draft?.pelajaran)
-    }
-
-    @Test fun authoredDraftOverridesEarlierNeuralRunOnSameDay() = runBlocking {
-        val session = session()
-        activity = "Mengikuti apel pagi bersama mentor di ruang rapat.\nMenjadwalkan pengujian layanan backend."
-        val neural = service(session).prepare()
-        assertEquals(GenerationTier.NEURAL, (neural.outcome() as GenerationOutcome.Generated).tier)
-        val authoredText = "Melakukan penulisan laporan harian lengkap dengan catatan pengujian sistem yang sangat rinci hari ini."
-        store.saveTodayDraft(StoredDraft(date.toString(), authoredText, lesson, obstacle, participant))
-        val afterDraft = service(session).prepare()
-        assertEquals(authoredText, afterDraft.draft?.aktivitas)
-        assertEquals(GenerationTier.TEMPLATE, (afterDraft.outcome() as GenerationOutcome.Generated).tier)
     }
 
     @Test fun templateModeOutcomeReportsTemplateTier() = runBlocking {

@@ -7,18 +7,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
+import id.ohmymonev.core.schedule.ScheduleSettings
 import id.ohmymonev.android.data.ReportTemplate
 import id.ohmymonev.android.data.StoredDraft
 import id.ohmymonev.android.engine.PreparedReport
 import id.ohmymonev.android.ui.AlarmEditor
-import id.ohmymonev.android.ui.DraftCard
 import id.ohmymonev.android.ui.OhMyMonevTheme
 import id.ohmymonev.android.ui.PratinjauCard
 import id.ohmymonev.android.ui.RecordRow
@@ -60,45 +60,13 @@ class UiInteractionTest {
                 }
             }
         }
-        compose.onNodeWithText("Templat Anda").assertExists()
-        compose.onNodeWithText("Buka pratinjau").performClick()
+        compose.onNodeWithText("Pakai template yang tersimpan").assertExists()
+        compose.onNodeWithText("Lihat isi").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("preview-page").assertExists()
-        compose.onNodeWithText("Pratinjau laporan").assertExists()
+        compose.onNodeWithText("Preview laporan").assertExists()
         compose.onNodeWithText(pelajaran).assertExists()
         compose.onNodeWithText(kendala).assertExists()
-    }
-
-    @Test
-    fun draftCardPreservesUnsavedEditsWhenSavedDraftUpdates() {
-        var saved by mutableStateOf<StoredDraft?>(
-            StoredDraft("2026-11-08", "Awal aktivitas", "Awal pelajaran", "Awal kendala", "participant"),
-        )
-        compose.setContent {
-            OhMyMonevTheme {
-                Surface(color = MaterialTheme.colorScheme.background) {
-                    DraftCard(
-                        expanded = true,
-                        onExpandedChange = {},
-                        onSaved = {},
-                        savedDraft = saved,
-                        account = "participant",
-                        editable = true,
-                        todayIso = "2026-11-08",
-                    )
-                }
-            }
-        }
-        compose.onNodeWithText("Awal aktivitas").performTextInput(" tambahan pengguna")
-        compose.waitForIdle()
-
-        saved = StoredDraft("2026-11-08", "Tersimpan dari luar", "Pelajaran luar", "Kendala luar", "participant")
-        compose.waitForIdle()
-
-        compose.onAllNodesWithText("Tersimpan dari luar").fetchSemanticsNodes().let {
-            org.junit.Assert.assertTrue("Unsaved edit should not be overwritten by savedDraft update", it.isEmpty())
-        }
-        compose.onNodeWithText("tambahan pengguna", substring = true).assertExists()
     }
 
     @Test
@@ -167,5 +135,38 @@ class UiInteractionTest {
             org.junit.Assert.assertTrue(it.isEmpty())
         }
         compose.onNodeWithText("2026-11-12").assertHasNoClickAction()
+    }
+
+    @Test
+    fun emergencyEditorDisablesToggleWhenSourceNotReadyButAllowsSavingOff() {
+        var savedEnabled: Boolean? = null
+        compose.setContent {
+            OhMyMonevTheme {
+                AlarmEditor(
+                    title = "Pengisian darurat",
+                    initialTime = LocalTime.of(22, 30),
+                    initialEnabled = false,
+                    initialDays = setOf(DayOfWeek.MONDAY),
+                    initialSource = ScheduleSettings.ContentSource.TEMPLATE,
+                    templateReady = false,
+                    autoReady = false,
+                    profileDays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY),
+                    onDismiss = {},
+                    onSave = { _, en, _, _ -> savedEnabled = en },
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-enable-toggle").assertIsNotEnabled()
+        compose.onNodeWithText("Buat template dulu untuk mengaktifkan").assertExists()
+        compose.onNodeWithText("Simpan").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(false, savedEnabled)
+
+        compose.onNodeWithText("AI (eksperimental)").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-enable-toggle").assertIsNotEnabled()
+        compose.onNodeWithText("Unduh AI dulu untuk mengaktifkan").assertExists()
+        compose.onNodeWithText("Simpan").assertIsEnabled()
     }
 }

@@ -311,16 +311,9 @@ class SessionAuthenticationTest {
 
     @Test fun appStoreAtomicSavesKeepValidJsonWithoutLeavingTempFiles() {
         val store = AppStore(context)
-        val draft = id.ohmymonev.android.data.StoredDraft("2026-11-09", "A".repeat(100), "B".repeat(100), "C".repeat(100), "p1")
-        store.saveTodayDraft(draft)
         store.saveTemplate(id.ohmymonev.android.data.ReportTemplate("A".repeat(100), "B".repeat(100), "C".repeat(100)))
-        store.setTonightSkip("2026-11-09")
-        assertEquals(draft, store.todayDraft("2026-11-09"))
         assertNotNull(store.template())
-        assertTrue(store.isSkipped("2026-11-09"))
-        assertFalse(File(directory, "today-draft.json.tmp").exists())
         assertFalse(File(directory, "report-template.json.tmp").exists())
-        assertFalse(File(directory, "tonight-skip.json.tmp").exists())
     }
 
 }

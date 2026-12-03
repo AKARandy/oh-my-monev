@@ -111,7 +111,7 @@ class UiRenderTest {
                 compose.onNodeWithTag("alarm-edit-$title").assertIsNotEnabled()
             }
         }
-        if (captureTag == "download-logs" || captureTag == "last-run") compose.onNodeWithTag(captureTag).performScrollTo()
+        if (captureTag == "download-logs") compose.onNodeWithTag(captureTag).performScrollTo()
         val root = requireNotNull(File(requireNotNull(System.getProperty("user.dir"))).parentFile)
         val output = File(root, "screenshots/$name.png")
         requireNotNull(output.parentFile).mkdirs()
@@ -174,7 +174,7 @@ class UiRenderTest {
         )
     }
     @Test @Config(qualifiers = "w411dp-h2400dp-xhdpi")
-    fun emergencyEditorDownloadModel() = capture("forge-emergency-editor-download", "Unduh file otomatis") {
+    fun emergencyEditorDownloadModel() = capture("forge-emergency-editor-download", "Unduh AI isi otomatis") {
         AlarmEditor(
             title = "Pengisian darurat", initialTime = LocalTime.of(22, 30), initialEnabled = true,
             initialDays = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
@@ -190,12 +190,12 @@ class UiRenderTest {
         )
     }
 
-    @Test fun sessionRememberedDuringNetworkFailure() = capture("forge-session-remembered", "Status terakhir: aktif.", captureTag = "session-status") {
+    @Test fun sessionRememberedDuringNetworkFailure() = capture("forge-session-remembered", "Status terakhir: aktif", captureTag = "session-status") {
         SessionStatusCard(SessionSnapshot(SessionRecord(true, "2026-11-07T10:00:00+07:00"), hasToken = true,
             issue = "Aplikasi belum dapat menghubungi situs. Status login terakhir tidak berubah."), false, {})
     }
 
-    @Test fun sessionActuallyExpired() = capture("forge-session-expired", "Login diperlukan.", captureTag = "session-status") {
+    @Test fun sessionActuallyExpired() = capture("forge-session-expired", "Login diperlukan", captureTag = "session-status") {
         SessionStatusCard(SessionSnapshot(SessionRecord(false, "2026-11-07T10:00:00+07:00"), issue = "Sesi berakhir. Login kembali."), false, {})
     }
 
@@ -212,11 +212,32 @@ class UiRenderTest {
     }
 
     @Test @Config(qualifiers = "w411dp-h1800dp-xhdpi")
-    fun automaticPreviewReady() = capture("forge-preview-ready", "Pratinjau", captureTag = "automatic-preview") {
+    fun automaticPreviewReady() = capture("forge-preview-ready", "Preview pengisian darurat", captureTag = "automatic-preview") {
         PratinjauCard(preview(), false, {})
     }
     @Test @Config(qualifiers = "w411dp-h1800dp-xhdpi")
-    fun sourceSurvivesFailedGeneration() = capture("forge-preview-needs-edit", "Buka pratinjau", captureTag = "automatic-preview") {
+    fun aiOptionalPreviewCardProof() {
+        capture("forge-preview-ai-optional", "Coba cek hasil AI", captureTag = "automatic-preview") {
+            PratinjauCard(
+                prepared = id.ohmymonev.android.engine.PreparedReport(
+                    date = "2026-11-08",
+                    participantId = "participant",
+                    sourceDate = "2026-11-08",
+                    source = "Pratinjau otomatis belum dibuat hari ini.",
+                    draft = null,
+                    issues = listOf("Pratinjau otomatis belum dibuat hari ini. Tekan Perbarui."),
+                    sourceReadComplete = false,
+                ),
+                loading = false,
+                onRefresh = {},
+                isAutomatic = true,
+            )
+        }
+        compose.onNodeWithText("Opsional, cuma buat lihat kira-kira hasil AI nanti").assertExists()
+        compose.onNodeWithText("Coba cek hasil AI").assertExists()
+    }
+    @Test @Config(qualifiers = "w411dp-h1800dp-xhdpi")
+    fun sourceSurvivesFailedGeneration() = capture("forge-preview-needs-edit", "Lihat isi", captureTag = "automatic-preview") {
         PratinjauCard(preview(listOf("Butir 1: Membikin ringkasan data.")), false, {})
     }
     @Test fun missingSource() = capture("forge-preview-empty", "Belum ada laporan Hadir", captureTag = "automatic-preview") {
@@ -232,7 +253,7 @@ class UiRenderTest {
             listOf("Situs belum dapat dihubungi. Coba Perbarui kembali."), sourceUnavailable = true), false, {})
     }
     @Test @Config(qualifiers = "w360dp-h2200dp-xhdpi")
-    fun previewLargeText() = capture("forge-preview-large-text", "Pratinjau", 1.3f, captureTag = "automatic-preview") {
+    fun previewLargeText() = capture("forge-preview-large-text", "Preview pengisian darurat", 1.3f, captureTag = "automatic-preview") {
         PratinjauCard(preview(), false, {}, holiday = true)
     }
     @Test @Config(qualifiers = "w411dp-h1800dp-xhdpi")
@@ -284,12 +305,12 @@ class UiRenderTest {
     fun paragraphSourceIsVisibleOnceWithoutOpeningAnything() {
         val paragraph = "Mengikuti apel akhir minggu. Menjadwalkan pengolahan otomatis pada Windows agar pemeriksaan bulanan berjalan sesuai jadwal. Memperbarui panduan operasi agar sesuai kondisi terbaru."
         val original = preview(listOf("Butir 1: $paragraph"))
-        capture("forge-preview-paragraph", "Pratinjau laporan", captureTag = "preview-page") {
+        capture("forge-preview-paragraph", "Preview laporan", captureTag = "preview-page") {
             id.ohmymonev.android.ui.PreviewPage(original.copy(sourceReport = original.sourceReport!!.copy(aktivitas = paragraph)), {})
         }
         compose.onAllNodesWithText(paragraph).assertCountEquals(1)
         compose.onAllNodesWithText("Butir 1: $paragraph").assertCountEquals(0)
-        org.junit.Assert.assertEquals("Butir 1 belum dapat diolah otomatis.", id.ohmymonev.android.ui.previewIssueSummary(listOf("Periksa aktivitas berikut:\nButir 1: $paragraph")))
+        org.junit.Assert.assertEquals("Butir 1 belum dapat diolah otomatis", id.ohmymonev.android.ui.previewIssueSummary(listOf("Periksa aktivitas berikut:\nButir 1: $paragraph")))
     }
 
     @Test fun separateTimeTyping() = capture("forge-time-typing", "Menit") {
@@ -317,43 +338,6 @@ class UiRenderTest {
         )
         org.junit.Assert.assertFalse(
             id.ohmymonev.android.ui.templateIssues(activities, "Terlalu pendek", detail).isEmpty(),
-        )
-    }
-
-    @Test fun manualDraftProof() = capture("manual-draft-proof", "Simpan draf") {
-        id.ohmymonev.android.ui.DraftCard(
-            expanded = true, onExpandedChange = {}, onSaved = {},
-            savedDraft = null, account = "fixture", editable = true,
-        )
-    }
-
-    @Test fun manualConfirmationProof() = capture("manual-confirmation-proof-v2", "Kirim laporan hari ini ke Monev?") {
-        id.ohmymonev.android.ui.ConfirmManualReport(
-            locationFallback = false, locationEnabled = true, enabled = true,
-            onSend = {}, onEnableLocation = {}, onDismiss = {},
-        )
-    }
-
-    @Test fun manualLocationDisabledConfirmationProof() = capture(
-        "manual-location-disabled-confirmation", "Lokasi mati",
-    ) {
-        id.ohmymonev.android.ui.ConfirmManualReport(
-            locationFallback = true, locationEnabled = false, enabled = true,
-            onSend = {}, onEnableLocation = {}, onDismiss = {},
-        )
-    }.also {
-        compose.onNodeWithText("Aktifkan lokasi untuk hasil lebih akurat. Pengiriman dengan perkiraan IP belum tentu berhasil.\n\nTetap kirim dengan perkiraan IP?").assertExists()
-        compose.onNodeWithText("Aktifkan lokasi").assertExists()
-        compose.onNodeWithText("Kirim dengan IP").assertExists()
-        compose.onNodeWithText("Batal").assertExists()
-    }
-
-    @Test fun manualLocationUnavailableConfirmationProof() = capture(
-        "manual-location-unavailable-confirmation", "Lokasi tidak tersedia",
-    ) {
-        id.ohmymonev.android.ui.ConfirmManualReport(
-            locationFallback = true, locationEnabled = true, enabled = true,
-            onSend = {}, onEnableLocation = {}, onDismiss = {},
         )
     }
 
@@ -393,37 +377,6 @@ class UiRenderTest {
         compose.onAllNodes(isRoot()).onLast().captureRoboImage(File(root, "screenshots/expanded-log-provenance.png").absolutePath)
     }
 
-    @Test fun homeProvenanceSummaryProof() {
-        val base = ApplicationProvider.getApplicationContext<Context>()
-        val directory = File(base.cacheDir, "provenance-home-${UUID.randomUUID()}").apply { mkdirs() }
-        val fixtureContext = object : ContextWrapper(base) {
-            override fun getFilesDir() = directory
-        }
-        id.ohmymonev.android.data.AppStore(fixtureContext).appendRecord(
-            id.ohmymonev.core.enginecore.RunRecord(
-                date = "2026-11-12",
-                attemptedAtISO = "2026-11-12T21:00:00+07:00",
-                outcome = id.ohmymonev.core.enginecore.EngineOutcome.SUBMITTED,
-                attempt = 1,
-                trigger = "EMERGENCY",
-                contentSource = "TEMPLATE",
-                locationSource = "IP",
-                verification = "CONFIRMED",
-            ),
-        )
-        capture("home-provenance-summary", "Templat Anda", captureTag = "last-run") {
-            val activityContext = LocalContext.current
-            val screenContext = androidx.compose.runtime.remember(activityContext) {
-                object : ContextWrapper(activityContext) { override fun getFilesDir() = directory }
-            }
-            CompositionLocalProvider(LocalContext provides screenContext) {
-                id.ohmymonev.android.ui.HomeTab()
-            }
-        }
-        compose.onNodeWithText("Perkiraan lokasi IP", substring = true).assertExists()
-        compose.onNodeWithText("Tercatat di Monev", substring = true).assertExists()
-    }
-
     @Test fun manualResultProof() = capture("report-status-colors", "Sudah terkirim") {
         Column(Modifier.padding(20.dp)) {
             for (status in id.ohmymonev.android.ui.ReportStatusLabel.entries) {
@@ -433,15 +386,15 @@ class UiRenderTest {
     }
 
 
-    @Test fun indoT5DownloadProof() = capture("indot5-download-confirmation", "Unduh file mode otomatis?") {
+    @Test fun indoT5DownloadProof() = capture("indot5-download-confirmation", "Unduh AI isi otomatis?") {
         id.ohmymonev.android.ui.ModelActionDialog(false, {}, {})
     }
 
-    @Test fun indoT5DeleteProof() = capture("indot5-delete-confirmation", "Hapus file mode otomatis?") {
+    @Test fun indoT5DeleteProof() = capture("indot5-delete-confirmation", "Hapus AI isi otomatis?") {
         id.ohmymonev.android.ui.ModelActionDialog(true, {}, {})
     }
 
-    @Test fun lockedScheduleProof() = capture("locked-schedule", "Buka Beranda atau Sesi") {
+    @Test fun lockedScheduleProof() = capture("locked-schedule", "Login ke Monev dulu") {
         ScheduleTab()
     }
 
@@ -471,10 +424,10 @@ class UiRenderTest {
             templateKey = "TEMPLATE:1",
             sourceReadComplete = true,
         )
-        capture("forge-preview-template", "Templat Anda", captureTag = "automatic-preview") {
+        capture("forge-preview-template", "Pakai template yang tersimpan", captureTag = "automatic-preview") {
             PratinjauCard(prepared, false, {})
         }
-        compose.onNodeWithText("Buka pratinjau").assertExists()
+        compose.onNodeWithText("Lihat isi").assertExists()
     }
 
     @Test @Config(qualifiers = "w411dp-h1400dp-xhdpi")
@@ -487,7 +440,7 @@ class UiRenderTest {
                 val content = if (name == "META.json") """{"version":"${id.ohmymonev.android.data.ModelStore.VERSION}"}""" else "ok"
                 File(modelDir, name).writeText(content)
             }
-            capture("schedule-delete-in-card", "Hapus file otomatis") { ScheduleTab() }
+            capture("schedule-delete-in-card", "Hapus AI isi otomatis") { ScheduleTab() }
             compose.onNodeWithTag("alarm-action-Pengisian darurat").assertIsEnabled()
         } finally {
             modelDir.deleteRecursively()
@@ -530,6 +483,27 @@ class UiRenderTest {
                 onDownload = {}, onCancel = {}, onInstall = {}, onDismiss = {}, onClearError = {},
             )
         }
+    }
+
+    @Test fun updateChangelogDialogProof() {
+        val changelog = id.ohmymonev.android.data.PendingChangelog(
+            versionName = "1.2.0",
+            notes = """
+                Added:
+                - Menambahkan X
+                - Menambahkan Y
+                - Modifikasi Z
+
+                Removed:
+                - Menghilangkan A
+            """.trimIndent(),
+        )
+        capture("update-changelog-dialog", "Update v1.2.0") {
+            id.ohmymonev.android.ui.UpdateChangelogDialog(changelog = changelog, onDismiss = {})
+        }
+        compose.onNodeWithText("Added:").assertExists()
+        compose.onNodeWithText("Removed:").assertExists()
+        compose.onNodeWithText("- Menghilangkan A").assertExists()
     }
 
     @Test fun updateBannerReadyProof() {
