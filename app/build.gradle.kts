@@ -25,8 +25,8 @@ android {
         applicationId = "id.ohmymonev.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "1.1.0"
+        versionCode = 25
+        versionName = "1.1.1"
         // Ponsel nyata semuanya ARM64; ABI lain dibuang sesuai keputusan pemilik.
         ndk { abiFilters += listOf("arm64-v8a") }
     }
