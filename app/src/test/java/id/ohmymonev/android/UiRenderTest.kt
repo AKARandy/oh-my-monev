@@ -69,6 +69,11 @@ import org.robolectric.annotation.GraphicsMode
 class UiRenderTest {
     @get:Rule val compose = createComposeRule()
 
+    private fun screenshotPath(name: String): String {
+        val root = requireNotNull(File(requireNotNull(System.getProperty("user.dir"))).parentFile)
+        return File(root, "app/build/screenshots/$name.png").apply { parentFile?.mkdirs() }.absolutePath
+    }
+
     private fun capture(name: String, readyText: String, fontScale: Float = 1f, captureCards: Boolean = false, captureTag: String? = null, masterEnabled: Boolean = true, source: ScheduleSettings.ContentSource = ScheduleSettings.ContentSource.TEMPLATE, content: @Composable () -> Unit) {
         RuntimeEnvironment.setFontScale(fontScale)
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -112,18 +117,16 @@ class UiRenderTest {
             }
         }
         if (captureTag == "download-logs") compose.onNodeWithTag(captureTag).performScrollTo()
-        val root = requireNotNull(File(requireNotNull(System.getProperty("user.dir"))).parentFile)
-        val output = File(root, "screenshots/$name.png")
-        requireNotNull(output.parentFile).mkdirs()
-        if (captureTag == null) compose.onAllNodes(isRoot()).onLast().captureRoboImage(output.absolutePath)
-        else compose.onNodeWithTag(captureTag).captureRoboImage(output.absolutePath)
+        val outputPath = screenshotPath(name)
+        if (captureTag == null) compose.onAllNodes(isRoot()).onLast().captureRoboImage(outputPath)
+        else compose.onNodeWithTag(captureTag).captureRoboImage(outputPath)
         if (captureCards) {
             listOf("Alarm absen", "Pengisian darurat").forEachIndexed { index, title ->
                 compose.onNodeWithTag("alarm-card-$title")
-                    .captureRoboImage(File(root, "screenshots/forge-card-${index + 1}${if (masterEnabled) "" else "-disabled"}${if (fontScale > 1f) "-large-text" else ""}.png").absolutePath)
+                    .captureRoboImage(screenshotPath("forge-card-${index + 1}${if (masterEnabled) "" else "-disabled"}${if (fontScale > 1f) "-large-text" else ""}"))
             }
             compose.onNodeWithTag("template-card")
-                .captureRoboImage(File(root, "screenshots/forge-template-card${if (masterEnabled) "" else "-disabled"}${if (fontScale > 1f) "-large-text" else ""}.png").absolutePath)
+                .captureRoboImage(screenshotPath("forge-template-card${if (masterEnabled) "" else "-disabled"}${if (fontScale > 1f) "-large-text" else ""}"))
         }
     }
 
@@ -373,8 +376,7 @@ class UiRenderTest {
         compose.onNodeWithText("Alasan IP").assertExists()
         compose.onNodeWithText("Terkonfirmasi").assertExists()
         compose.waitForIdle()
-        val root = requireNotNull(File(requireNotNull(System.getProperty("user.dir"))).parentFile)
-        compose.onAllNodes(isRoot()).onLast().captureRoboImage(File(root, "screenshots/expanded-log-provenance.png").absolutePath)
+        compose.onAllNodes(isRoot()).onLast().captureRoboImage(screenshotPath("expanded-log-provenance"))
     }
 
     @Test fun manualResultProof() = capture("report-status-colors", "Sudah terkirim") {

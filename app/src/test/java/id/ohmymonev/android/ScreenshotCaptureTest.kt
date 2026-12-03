@@ -28,7 +28,7 @@ import java.io.File
  * JVM screenshot capture of the real Compose UI (Robolectric + Roborazzi), so the app's
  * appearance can be verified without an emulator/device.
  *
- * Output: PNG files under <repo-root>/screenshots/
+ * Output: PNG files under <repo-root>/app/build/screenshots/
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -40,7 +40,7 @@ class ScreenshotCaptureTest {
 
     private fun target(name: String): String {
         val root = File(System.getProperty("user.dir")).parentFile ?: File(System.getProperty("user.dir"))
-        val dir = File(root, "screenshots")
+        val dir = File(root, "app/build/screenshots")
         dir.mkdirs()
         return File(dir, "$name.png").absolutePath
     }

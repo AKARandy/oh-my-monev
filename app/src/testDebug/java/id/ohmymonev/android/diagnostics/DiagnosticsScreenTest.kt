@@ -18,7 +18,9 @@ class DiagnosticsScreenTest {
         val info = activity.get().packageManager.getActivityInfo(android.content.ComponentName(activity.get(), DiagnosticsActivity::class.java), 0)
         org.junit.Assert.assertTrue(info.processName.endsWith(":diagnostics"))
         val root = File(System.getProperty("user.dir")).parentFile
-        activity.get().window.decorView.captureRoboImage(File(root, "screenshots/anr-diagnostics.png").absolutePath)
+        activity.get().window.decorView.captureRoboImage(
+            File(root, "app/build/screenshots/anr-diagnostics.png").apply { parentFile?.mkdirs() }.absolutePath,
+        )
         activity.pause().stop().destroy()
     }
 }
