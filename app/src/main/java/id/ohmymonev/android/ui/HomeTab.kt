@@ -572,10 +572,6 @@ internal fun UpdateBannerCard(
                             )
                         }
                     }
-                    val notes = phase.release.formattedNotes()
-                    if (notes.isNotBlank()) {
-                        ChangelogLines(notes = notes, maxLines = 10)
-                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -674,8 +670,8 @@ internal fun UpdateChangelogDialog(
 }
 
 @Composable
-private fun ChangelogLines(notes: String, maxLines: Int = Int.MAX_VALUE) {
-    val lines = notes.lineSequence().take(maxLines).toList()
+private fun ChangelogLines(notes: String) {
+    val lines = notes.lineSequence().toList()
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         lines.forEach { raw ->
             val line = raw.trimEnd()
