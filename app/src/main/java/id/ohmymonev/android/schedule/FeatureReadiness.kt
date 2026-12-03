@@ -13,7 +13,7 @@ internal data class FeatureReadiness(val session: Boolean, val location: Boolean
     fun missing(): String = listOfNotNull(
         "Login ke Monev".takeUnless { session },
         "Aktifkan notifikasi".takeUnless { notifications },
-    ).joinToString(" · ")
+    ).joinToString(" dan ")
 
     companion object {
         fun backgroundLocation(context: Context): Boolean = android.os.Build.VERSION.SDK_INT < 29 ||

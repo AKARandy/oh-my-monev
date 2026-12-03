@@ -142,7 +142,7 @@ fun SessionTab(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("Sesi", style = MaterialTheme.typography.headlineMedium)
-        Text("Login di halaman situs. Aplikasi menyimpan login untuk pemeriksaan dan pengisian berikutnya.",
+        Text("Login di halaman situs. Aplikasi menyimpan login untuk pemeriksaan dan pengisian berikutnya",
             fontSize = 18.sp, lineHeight = 26.sp)
         SessionStatusCard(
             session = session,
@@ -236,7 +236,7 @@ fun SessionTab(modifier: Modifier = Modifier) {
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                                     if (request.isForMainFrame) {
                                         pageLoading = false
-                                        pageError = "Halaman gagal dimuat. Periksa koneksi lalu ketuk Muat ulang."
+                                        pageError = "Halaman gagal dimuat. Periksa koneksi lalu ketuk Muat ulang"
                                     }
                                 }
                                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
@@ -275,12 +275,12 @@ internal fun SessionStatusCard(
             Text(
                 when {
                     checking || session.initializing -> "Memeriksa sesi…"
-                    session.usable && session.issue != null -> "Status terakhir: aktif."
-                    session.usable -> "Sesi aktif."
-                    session.hasToken -> "Login siap diperiksa."
-                    session.record?.active == true -> "Login perlu dimuat kembali."
-                    session.record?.active == false -> "Login diperlukan."
-                    else -> "Sesi belum diperiksa."
+                    session.usable && session.issue != null -> "Status terakhir: aktif"
+                    session.usable -> "Sesi aktif"
+                    session.hasToken -> "Login siap diperiksa"
+                    session.record?.active == true -> "Login perlu dimuat kembali"
+                    session.record?.active == false -> "Login diperlukan"
+                    else -> "Sesi belum diperiksa"
                 },
                 fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold,
             )

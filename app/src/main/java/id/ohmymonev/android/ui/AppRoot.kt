@@ -87,7 +87,12 @@ fun AppRoot() {
                             selectedTab = TAB_SESSION
                         },
                     )
-                    TAB_SCHEDULE -> ScheduleTab()
+                    TAB_SCHEDULE -> ScheduleTab(
+                        onOpenSession = {
+                            id.ohmymonev.android.data.ActionLog.record(context, "ui.open_session")
+                            selectedTab = TAB_SESSION
+                        },
+                    )
                     TAB_LOG -> LogTab()
                     else -> SessionTab()
                 }

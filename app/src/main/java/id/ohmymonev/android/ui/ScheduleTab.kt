@@ -30,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -97,7 +98,7 @@ private val DAY_SHORT = mapOf(
  * Editor menyimpan perubahan saat Simpan; Batal membuang perubahan.
  */
 @Composable
-fun ScheduleTab(modifier: Modifier = Modifier) {
+fun ScheduleTab(modifier: Modifier = Modifier, onOpenSession: () -> Unit = {}) {
     val context = LocalContext.current
     val store = remember { TimeSettingsStore(context) }
     val appStore = remember { AppStore(context) }
@@ -194,12 +195,61 @@ fun ScheduleTab(modifier: Modifier = Modifier) {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Otomatis", style = MaterialTheme.typography.headlineMedium)
-            if (!ready) Text(readiness.missing() + ". Buka Beranda atau Sesi.")
             Text(
-                "Mengikuti hari kerja profil Monev (WIB).",
+                "Mengikuti hari kerja profil Monev (WIB)",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+        }
+
+        if (!ready) {
+            val bannerTitle = when {
+                !readiness.session && !readiness.notifications -> "Login dulu & aktifkan notifikasi"
+                !readiness.session -> "Login ke Monev dulu"
+                else -> "Aktifkan notifikasi dulu"
+            }
+            val bannerBody = when {
+                !readiness.session && !readiness.notifications ->
+                    "Semua fitur otomatis dikunci sampai Anda login ke Monev dan mengaktifkan notifikasi"
+                !readiness.session ->
+                    "Semua fitur otomatis dikunci sampai Anda login ke akun Monev"
+                else ->
+                    "Semua fitur otomatis dikunci sampai notifikasi aplikasi diaktifkan"
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth().testTag("schedule-readiness-banner"),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        bannerTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                    Text(
+                        bannerBody,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                    Button(
+                        onClick = loggedClick("ScheduleTab:readinessAction") {
+                            if (!readiness.session) {
+                                onOpenSession()
+                            } else {
+                                id.ohmymonev.android.schedule.ReminderNotifications(context).openSettings()
+                            }
+                        },
+                        modifier = Modifier.testTag("schedule-readiness-action"),
+                    ) {
+                        Text(if (!readiness.session) "Login sekarang" else "Buka pengaturan notifikasi")
+                    }
+                }
+            }
         }
 
         if (modelProgress != null) {
@@ -211,7 +261,7 @@ fun ScheduleTab(modifier: Modifier = Modifier) {
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (modelProgress == 100) "Memeriksa file otomatis…" else "Mengunduh file otomatis… $modelProgress%",
+                        if (modelProgress == 100) "Memeriksa AI…" else "Mengunduh AI… $modelProgress%",
                         style = MaterialTheme.typography.titleSmall,
                     )
                     LinearProgressIndicator(
@@ -232,14 +282,11 @@ fun ScheduleTab(modifier: Modifier = Modifier) {
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Aktifkan semua fitur", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        if (!current.masterEnabled) "Jadwal nonaktif" else if (!ready) "Jadwal dijeda" else if (workingDays == null) "Hari kerja belum dimuat" else "Jadwal aktif",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    "Aktifkan semua fitur",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge,
+                )
                 Switch(
                     modifier = Modifier.testTag("master-toggle"),
                     checked = current.masterEnabled,
@@ -259,7 +306,7 @@ fun ScheduleTab(modifier: Modifier = Modifier) {
             controlsEnabled = ready && current.masterEnabled && !modelBusy,
             effective = ready && current.reminderEnabled && current.masterEnabled,
             paused = !ready && current.masterEnabled && current.reminderEnabled,
-            detail = "Memeriksa apakah laporan hari ini sudah terkirim. Bila belum, alarm berbunyi sampai Anda mematikan atau menundanya.",
+            detail = "Memeriksa apakah laporan hari ini sudah terkirim. Bila belum, alarm berbunyi sampai Anda mematikan atau menundanya",
             actionLabel = "Suara dan getar",
             onAction = {
                 id.ohmymonev.android.schedule.ReminderNotifications(context).openSettings()
@@ -271,6 +318,10 @@ fun ScheduleTab(modifier: Modifier = Modifier) {
 
         AlarmCard(
             title = "Pengisian darurat",
+            modeBadge = when (current.escalationSource) {
+                ScheduleSettings.ContentSource.TEMPLATE -> "Mode: Template"
+                ScheduleSettings.ContentSource.AUTOMATIC -> "Mode: AI"
+            },
             time = current.escalationTime,
             days = workingDays?.let { current.escalationDays intersect it } ?: current.escalationDays,
             enabled = current.escalationEnabled,
@@ -279,9 +330,9 @@ fun ScheduleTab(modifier: Modifier = Modifier) {
             paused = !ready && current.masterEnabled && current.escalationEnabled,
             detail = when (current.escalationSource) {
                 ScheduleSettings.ContentSource.TEMPLATE ->
-                    "Terpicu pada jam terjadwal bila laporan belum terkirim. Mengirim isi tetap dari Templat laporan Anda."
+                    "Terpicu pada jam terjadwal bila belum terkirim. Mengirim isi tetap dari Template laporan Anda"
                 ScheduleSettings.ContentSource.AUTOMATIC ->
-                    "Terpicu pada jam terjadwal bila belum terkirim. Isian melanjutkan laporan hari kerja sebelumnya (eksperimental)."
+                    "Terpicu pada jam terjadwal bila belum terkirim. Isian melanjutkan laporan hari kerja sebelumnya (eksperimental)"
             },
             extraContent = {
                 Row(
@@ -289,7 +340,7 @@ fun ScheduleTab(modifier: Modifier = Modifier) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Templat laporan", style = MaterialTheme.typography.titleSmall)
+                        Text("Template laporan", style = MaterialTheme.typography.titleSmall)
                         Text(
                             if (template == null) "Belum dibuat" else "Siap dipakai",
                             style = MaterialTheme.typography.bodyMedium,
@@ -305,7 +356,7 @@ fun ScheduleTab(modifier: Modifier = Modifier) {
                     }
                 }
             },
-            actionLabel = if (modelReady) "Hapus file otomatis" else null,
+            actionLabel = if (modelReady) "Hapus AI isi otomatis" else null,
             actionEnabled = ready && !modelBusy,
             showActionWhenInactive = true,
             onAction = { confirmModelDelete = true },
@@ -397,7 +448,7 @@ fun ScheduleTab(modifier: Modifier = Modifier) {
             title = { Text("Pakai otomatis dan nyalakan kirim otomatis?") },
             text = {
                 Text(
-                    "Sistem melanjutkan laporan hari kerja sebelumnya. Aplikasi mengisi formulir, mencentang kotak pernyataan, lalu mengirim laporan ke situs. Periksa pratinjau di Beranda sebelum mengaktifkan.",
+                    "Sistem melanjutkan laporan hari kerja sebelumnya. Aplikasi mengisi formulir, mencentang kotak pernyataan, lalu mengirim laporan ke situs. Cek preview di Beranda sebelum mengaktifkan",
                 )
             },
             confirmButton = {
@@ -418,7 +469,7 @@ fun ScheduleTab(modifier: Modifier = Modifier) {
             title = { Text("Pakai otomatis?") },
             text = {
                 Text(
-                    "Sistem melanjutkan laporan hari kerja sebelumnya. Periksa pratinjau di Beranda sebelum mengaktifkan.",
+                    "Sistem melanjutkan laporan hari kerja sebelumnya. Cek preview di Beranda sebelum mengaktifkan",
                 )
             },
             confirmButton = {
@@ -440,7 +491,7 @@ fun ScheduleTab(modifier: Modifier = Modifier) {
             text = {
                 Text(
                     "Aplikasi mengisi formulir. Aplikasi mencentang kotak pernyataan. " +
-                        "Aplikasi lalu mengirim laporan ke situs. Periksa laporan sebelum mengizinkan pengiriman otomatis.",
+                        "Aplikasi lalu mengirim laporan ke situs. Periksa laporan sebelum mengizinkan pengiriman otomatis",
                 )
             },
             confirmButton = {
@@ -461,7 +512,7 @@ fun ScheduleTab(modifier: Modifier = Modifier) {
             title = { Text("Matikan kedua fitur?") },
             text = {
                 Text(
-                    "Alarm absen dan Pengisian darurat dimatikan. Anda tetap dapat mengisi melalui Beranda.",
+                    "Alarm absen dan Pengisian darurat dimatikan. Anda tetap dapat mengisi melalui Beranda",
                 )
             },
             confirmButton = {
@@ -542,6 +593,8 @@ internal fun AlarmEditor(
         source == ScheduleSettings.ContentSource.TEMPLATE && !templateReady
     val autoBlocked = initialSource != null &&
         source == ScheduleSettings.ContentSource.AUTOMATIC && !autoReady
+    val sourceNotReady = templateBlocked || autoBlocked
+    val effectiveEnabled = enabled && !sourceNotReady
     AlertDialog(
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).windowInsetsPadding(WindowInsets.safeDrawing),
@@ -556,7 +609,7 @@ internal fun AlarmEditor(
                 TimeWheels(hour, minute, { hour = it }, { minute = it })
                 if (selectedTime == null) {
                     Text(
-                        "Masukkan jam 00–23 dan menit 00–59.",
+                        "Masukkan jam 00–23 dan menit 00–59",
                         fontSize = 18.sp,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -565,32 +618,51 @@ internal fun AlarmEditor(
                 DayChipsRow(days, resolvedProfileDays) { day -> days = if (day in days) days - day else days + day }
                 if (effectiveDays.isEmpty()) {
                     Text(
-                        if (days.isEmpty()) "Pilih minimal satu hari." else "Semua hari yang dipilih sedang libur. Pilih hari kerja.",
+                        if (days.isEmpty()) "Pilih minimal satu hari" else "Semua hari yang dipilih sedang libur. Pilih hari kerja",
                         fontSize = 18.sp,
                         color = if (days.isEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
                     )
                 }
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Aktifkan fitur ini", modifier = Modifier.weight(1f), fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurface)
-                    Switch(checked = enabled, onCheckedChange = { enabled = it })
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Aktifkan fitur ini",
+                            modifier = Modifier.weight(1f),
+                            fontSize = 20.sp,
+                            color = if (sourceNotReady) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        )
+                        Switch(
+                            checked = effectiveEnabled,
+                            onCheckedChange = { enabled = it },
+                            enabled = !sourceNotReady,
+                            modifier = Modifier.testTag("editor-enable-toggle"),
+                        )
+                    }
+                    if (sourceNotReady) {
+                        Text(
+                            if (templateBlocked) "Buat template dulu untuk mengaktifkan" else "Unduh AI dulu untuk mengaktifkan",
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 if (initialSource != null) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Text("Sumber isian", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Sumber isian (Pilih satu)", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     SourceOption(
-                        "Templat saya",
+                        "Template saya",
                         selected = source == ScheduleSettings.ContentSource.TEMPLATE,
                     ) { source = ScheduleSettings.ContentSource.TEMPLATE }
                     SourceOption(
-                        "Otomatis (eksperimental)",
+                        "AI (eksperimental)",
                         selected = source == ScheduleSettings.ContentSource.AUTOMATIC,
                     ) { source = ScheduleSettings.ContentSource.AUTOMATIC }
                     Text(
                         when (source) {
                             ScheduleSettings.ContentSource.TEMPLATE ->
-                                "Mengisi dan mengirim teks tetap yang sudah Anda tulis sendiri di Templat laporan. Paling aman karena isi tidak berubah."
+                                "Mengisi dan mengirim teks tetap yang sudah Anda tulis sendiri di Template laporan. Paling aman karena Anda yang buat dan atur sendiri"
                             ScheduleSettings.ContentSource.AUTOMATIC ->
-                                "Menulis ulang laporan hari kerja sebelumnya dengan kalimat berbeda. Berisiko."
+                                "Menulis ulang laporan hari kerja sebelumnya dengan kalimat berbeda. Berisiko"
                         },
                         fontSize = 18.sp,
                         lineHeight = 26.sp,
@@ -598,7 +670,7 @@ internal fun AlarmEditor(
                     )
                     if (templateBlocked) {
                         Text(
-                            "Templat belum lengkap.",
+                            "Template belum lengkap",
                             fontSize = 18.sp,
                             lineHeight = 26.sp,
                             color = MaterialTheme.colorScheme.error,
@@ -608,18 +680,18 @@ internal fun AlarmEditor(
                         androidx.compose.material3.OutlinedButton(
                             onClick = loggedClick("ScheduleTab:editorOpenTemplate", onOpenTemplate),
                             modifier = Modifier.fillMaxWidth().testTag("editor-open-template"),
-                        ) { Text(if (templateReady) "Ubah templat" else "Atur templat", fontSize = 18.sp) }
+                        ) { Text(if (templateReady) "Ubah template" else "Atur template", fontSize = 18.sp) }
                     }
                     if (source == ScheduleSettings.ContentSource.AUTOMATIC && !autoReady) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Text(
-                            "Cara kerja: aplikasi membaca laporan terakhir Anda, lalu menyusun ulang kalimatnya di ponsel (offline) agar tidak persis sama.",
+                            "Cara kerja: aplikasi membaca laporan terakhir Anda, lalu menyusun ulang kalimatnya di ponsel (offline) agar tidak persis sama",
                             fontSize = 18.sp,
                             lineHeight = 26.sp,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            "Perlu unduh file bahasa (${ModelStore.DOWNLOAD_SIZE_MB} MB) satu kali. Dapat dihapus kapan saja.",
+                            "Perlu unduh AI offline (${ModelStore.DOWNLOAD_SIZE_MB} MB) satu kali. Dapat dihapus kapan saja",
                             fontSize = 18.sp,
                             lineHeight = 26.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -627,7 +699,7 @@ internal fun AlarmEditor(
                         when {
                             modelProgress != null -> {
                                 Text(
-                                    if (modelProgress == 100) "Memeriksa file otomatis…" else "Mengunduh… $modelProgress%",
+                                    if (modelProgress == 100) "Memeriksa AI…" else "Mengunduh AI… $modelProgress%",
                                     fontSize = 18.sp,
                                     lineHeight = 26.sp,
                                     color = MaterialTheme.colorScheme.primary,
@@ -641,7 +713,7 @@ internal fun AlarmEditor(
                             onDownloadModel != null -> Button(
                                 onClick = loggedClick("ScheduleTab:578", onDownloadModel),
                                 modifier = Modifier.fillMaxWidth().testTag("download-model"),
-                            ) { Text(if (modelError == null) "Unduh file otomatis" else "Coba lagi", fontSize = 18.sp) }
+                            ) { Text(if (modelError == null) "Unduh AI isi otomatis" else "Coba lagi", fontSize = 18.sp) }
                         }
                         modelError?.let {
                             Text(it, fontSize = 18.sp, lineHeight = 26.sp, color = MaterialTheme.colorScheme.error)
@@ -652,8 +724,8 @@ internal fun AlarmEditor(
         },
         confirmButton = {
             Button(
-                enabled = effectiveDays.isNotEmpty() && selectedTime != null && !templateBlocked && !autoBlocked,
-                onClick = loggedClick("ScheduleTab:592") { editorView.clearFocus(); parseTimeParts(hour, minute)?.let { onSave(it, enabled, days, source) } },
+                enabled = effectiveDays.isNotEmpty() && selectedTime != null,
+                onClick = loggedClick("ScheduleTab:592") { editorView.clearFocus(); parseTimeParts(hour, minute)?.let { onSave(it, effectiveEnabled, days, source) } },
             ) { Text("Simpan", fontSize = 18.sp) }
         },
         dismissButton = { TextButton(onClick = loggedClick("ScheduleTab:595", onDismiss)) { Text("Batal", fontSize = 18.sp) } },
@@ -703,7 +775,7 @@ internal fun TemplateEditor(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    "Teks ini menjadi isi laporan saat memakai mode Templat.",
+                    "Teks ini menjadi isi laporan saat memakai mode Templat",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -725,7 +797,7 @@ internal fun TemplateEditor(
                 }
                 if (clearBlocked && current != null) {
                     Text(
-                        "Mode Templat aktif. Ganti sumber di Pengisian darurat dahulu.",
+                        "Mode Templat aktif. Ganti sumber di Pengisian darurat dahulu",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -753,7 +825,7 @@ internal fun TemplateEditor(
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("Hapus templat laporan?") },
-            text = { Text("Templat yang tersimpan akan dihapus dari perangkat.") },
+            text = { Text("Templat yang tersimpan akan dihapus dari perangkat") },
             confirmButton = {
                 TextButton(onClick = loggedClick("ScheduleTab:confirmClear") {
                     confirmClear = false
@@ -769,7 +841,7 @@ internal fun TemplateEditor(
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
             title = { Text("Buang perubahan?") },
-            text = { Text("Perubahan templat yang belum disimpan akan hilang.") },
+            text = { Text("Perubahan templat yang belum disimpan akan hilang") },
             confirmButton = {
                 TextButton(onClick = loggedClick("ScheduleTab:confirmDiscard") {
                     confirmDiscard = false
@@ -793,6 +865,7 @@ private fun AlarmCard(
     effective: Boolean,
     controlsEnabled: Boolean,
     paused: Boolean = false,
+    modeBadge: String? = null,
     detail: String,
     extraContent: (@Composable () -> Unit)? = null,
     actionLabel: String? = null,
@@ -824,6 +897,20 @@ private fun AlarmCard(
                 )
                 Switch(checked = enabled, onCheckedChange = onToggle, enabled = controlsEnabled, modifier = Modifier.testTag("alarm-toggle-$title"))
             }
+            modeBadge?.let { badge ->
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.testTag("alarm-mode-badge-$title"),
+                ) {
+                    Text(
+                        badge,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
             androidx.compose.foundation.layout.FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -849,13 +936,15 @@ private fun AlarmCard(
                 color = textColor,
                 fontWeight = FontWeight.Medium,
             )
-            if (!effective) {
+            val inactiveNote = when {
+                effective -> null
+                paused -> "Jadwal dijeda"
+                enabled -> "Semua fitur nonaktif"
+                else -> null
+            }
+            if (inactiveNote != null) {
                 Text(
-                    when {
-                        paused -> "Jadwal dijeda."
-                        enabled -> "Semua fitur nonaktif."
-                        else -> "Fitur ini nonaktif."
-                    },
+                    inactiveNote,
                     style = MaterialTheme.typography.bodyMedium,
                     color = textColor,
                 )
@@ -958,19 +1047,54 @@ private fun SourceOption(label: String, selected: Boolean, enabled: Boolean = tr
 internal fun ModelActionDialog(delete: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (delete) "Hapus file mode otomatis?" else "Unduh file mode otomatis?") },
+        title = { Text(if (delete) "Hapus AI isi otomatis?" else "Unduh AI isi otomatis?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (delete) {
-                    Text("File bahasa (${ModelStore.DOWNLOAD_SIZE_MB} MB) akan dihapus dari ponsel untuk mengosongkan penyimpanan.")
-                    Text("Mode Otomatis tidak dapat dipakai sampai file diunduh lagi. Jika Pengisian darurat memakai mode Otomatis, fitur itu akan dimatikan.")
+                    Text("File AI (${ModelStore.DOWNLOAD_SIZE_MB} MB) akan dihapus dari ponsel untuk mengosongkan penyimpanan")
+                    Text("Mode Otomatis tidak dapat dipakai sampai file diunduh lagi. Jika Pengisian darurat memakai mode Otomatis, fitur itu akan dimatikan")
                 } else {
-                    Text("File bahasa ini (${ModelStore.DOWNLOAD_SIZE_MB} MB) dipakai untuk menulis ulang laporan hari kerja sebelumnya dengan kalimat baru.")
-                    Text("• Berjalan langsung di ponsel Anda (offline).\n• Makna kalimat dapat berubah. Periksa draf sebelum mengirim.\n• Dapat dihapus kapan saja dari kartu Pengisian darurat.")
+                    Text("AI offline ini (${ModelStore.DOWNLOAD_SIZE_MB} MB) dipakai untuk menulis ulang laporan hari kerja sebelumnya dengan kalimat baru")
+                    Text("• Berjalan langsung di ponsel Anda (offline)\n• Makna kalimat dapat berubah. Periksa draf sebelum mengirim\n• Dapat dihapus kapan saja dari kartu Pengisian darurat")
                 }
             }
         },
         confirmButton = { TextButton(onClick = loggedClick("ScheduleTab:869", onConfirm)) { Text(if (delete) "Hapus" else "Unduh") } },
         dismissButton = { TextButton(onClick = loggedClick("ScheduleTab:870", onDismiss)) { Text("Batal") } },
+    )
+}
+
+@Composable
+internal fun EditorField(
+    label: String,
+    hint: String,
+    value: String,
+    onChange: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val trimmed = value.trim().length
+    OutlinedTextField(
+        value = value,
+        onValueChange = {
+            id.ohmymonev.android.data.ActionLog.record(context, "ui.field.change", "$label chars=${it.length}")
+            onChange(it)
+        },
+        label = { Text(label) },
+        placeholder = { Text(hint, style = MaterialTheme.typography.bodySmall) },
+        minLines = 3,
+        isError = trimmed > 5000,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        supportingText = {
+            Text(
+                text = if (trimmed > 5000) "$trimmed karakter (maks. 5000)" else "$trimmed / 100 karakter",
+                style = MaterialTheme.typography.labelSmall,
+                color = when {
+                    trimmed > 5000 -> MaterialTheme.colorScheme.error
+                    trimmed in 100..5000 -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        },
     )
 }

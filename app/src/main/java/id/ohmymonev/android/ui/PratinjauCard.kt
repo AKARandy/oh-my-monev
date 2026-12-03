@@ -13,18 +13,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,50 +48,92 @@ internal fun PratinjauCard(
     onRefresh: () -> Unit,
     refreshEnabled: Boolean = true,
     holiday: Boolean = false,
+    isAutomatic: Boolean = false,
     loadingText: String = "Mencari laporan Hadir…",
-    emptyMessage: String = "Login untuk melihat laporan.",
+    emptyMessage: String = "Login untuk melihat laporan",
     modifier: Modifier = Modifier,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     val source = prepared?.sourceReport
-    val written = prepared?.written
     val draft = prepared?.draft
-    val hasText = source != null || written != null || draft != null
+    val hasText = source != null || draft != null
+    val aiNotGeneratedYet = isAutomatic && prepared != null && !hasText &&
+        !prepared.sourceReadComplete && !prepared.sourceUnavailable
     Surface(
         modifier = modifier.fillMaxWidth().testTag("automatic-preview"),
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("Pratinjau", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.secondary)
-                TextButton(onClick = loggedClick("PratinjauCard:67", onRefresh), enabled = refreshEnabled && !loading) { Text("Perbarui", fontSize = 18.sp) }
-            }
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                "Preview pengisian darurat",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.secondary,
+            )
             when {
-                loading -> Text(loadingText, fontSize = 20.sp, lineHeight = 28.sp)
-                prepared == null -> Text(emptyMessage, fontSize = 20.sp, lineHeight = 28.sp)
+                loading -> Text(
+                    loadingText,
+                    fontSize = 18.sp,
+                    lineHeight = 26.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                prepared == null -> Text(
+                    emptyMessage,
+                    fontSize = 18.sp,
+                    lineHeight = 26.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                aiNotGeneratedYet -> {
+                    Text(
+                        "Opsional, cuma buat lihat kira-kira hasil AI nanti",
+                        fontSize = 16.sp,
+                        lineHeight = 24.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = loggedClick("PratinjauCard:67", onRefresh),
+                        enabled = refreshEnabled && !loading,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Coba cek hasil AI", fontSize = 16.sp)
+                    }
+                }
                 !hasText -> {
                     // Sebut penyebab sebenarnya: pesan generik menyembunyikan perbedaan mode.
-                    Text(prepared.issues.joinToString("\n").ifBlank { "Belum ada laporan Hadir yang dapat digunakan" },
-                        fontSize = 20.sp, lineHeight = 28.sp,
-                        color = if (prepared.sourceUnavailable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        prepared.issues.joinToString("\n").ifBlank { "Belum ada laporan Hadir yang dapat digunakan" },
+                        fontSize = 16.sp,
+                        lineHeight = 24.sp,
+                        color = if (prepared.sourceUnavailable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    )
                 }
                 else -> {
                     val subtitle = when {
-                        source != null -> "Hadir · ${source.label()}"
-                        written != null -> "Tulisan hari ini"
-                        else -> "Templat Anda"
+                        source != null && prepared.issues.isEmpty() -> "Disusun AI dari laporan ${source.label()}"
+                        source != null -> "Dari laporan ${source.label()}"
+                        else -> "Pakai template yang tersimpan"
                     }
                     Text(
-                        subtitle + if (holiday) " · Hari libur" else "",
-                        fontSize = 18.sp, lineHeight = 26.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        subtitle,
+                        fontSize = 16.sp,
+                        lineHeight = 24.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(source?.aktivitas ?: written?.aktivitas ?: draft!!.aktivitas, fontSize = 20.sp, lineHeight = 28.sp,
-                        maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    Button(onClick = loggedClick("PratinjauCard:85") { open = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Buka pratinjau", fontSize = 18.sp)
+                    if (holiday) {
+                        Text(
+                            "Hari libur",
+                            fontSize = 15.sp,
+                            lineHeight = 22.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = loggedClick("PratinjauCard:85") { open = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Lihat isi", fontSize = 16.sp)
                     }
                 }
             }
@@ -111,14 +152,13 @@ internal fun PreviewPage(prepared: PreparedReport, onBack: () -> Unit) {
     var showCause by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
     val source = prepared.sourceReport
-    val written = prepared.written
-    val isTemplateOrWritten = prepared.templateKey?.startsWith("TEMPLATE:") == true || written != null
+    val isTemplate = prepared.templateKey?.startsWith("TEMPLATE:") == true
     Surface(Modifier.fillMaxSize().testTag("preview-page"), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 IconButton(onClick = loggedClick("PratinjauCard:110", onBack)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali") }
-                Text("Pratinjau laporan", fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
+                Text("Preview laporan", fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.secondary)
             }
             Column(Modifier.weight(1f).scrollIndicator(scroll).verticalScroll(scroll)
@@ -126,9 +166,8 @@ internal fun PreviewPage(prepared: PreparedReport, onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Text(
                     when {
-                        source != null -> "Hadir · ${source.label()}"
-                        written != null -> "Tulisan hari ini"
-                        else -> "Templat Anda"
+                        source != null -> "Dari laporan ${source.label()}"
+                        else -> "Template Anda"
                     },
                     fontSize = 18.sp,
                 )
@@ -136,7 +175,7 @@ internal fun PreviewPage(prepared: PreparedReport, onBack: () -> Unit) {
                     Surface(color = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer, shape = RoundedCornerShape(12.dp)) {
                         Column(Modifier.padding(12.dp)) {
-                            Text(if (isTemplateOrWritten) "Draf belum siap" else "Draf otomatis belum siap", fontSize = 18.sp)
+                            Text(if (isTemplate) "Draf belum siap" else "Hasil AI belum siap", fontSize = 18.sp)
                             TextButton(
                                 onClick = loggedClick("PratinjauCard:122") { showCause = true },
                                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
@@ -147,14 +186,13 @@ internal fun PreviewPage(prepared: PreparedReport, onBack: () -> Unit) {
                 if (prepared.draft != null && prepared.issues.isEmpty() && source != null) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = !showDraft, onClick = loggedClick("PratinjauCard:128") { showDraft = false }, label = { Text("Sumber", fontSize = 18.sp) })
-                        FilterChip(selected = showDraft, onClick = loggedClick("PratinjauCard:129") { showDraft = true }, label = { Text("Draf otomatis", fontSize = 18.sp) })
+                        FilterChip(selected = showDraft, onClick = loggedClick("PratinjauCard:129") { showDraft = true }, label = { Text("Hasil AI", fontSize = 18.sp) })
                     }
                 }
                 val text = if (showDraft && prepared.draft != null) {
                     prepared.draft.let { ReportDraft(it.aktivitas, it.pelajaran, it.kendala) }
                 } else {
                     source?.report()
-                        ?: written?.let { ReportDraft(it.aktivitas, it.pelajaran, it.kendala) }
                         ?: prepared.draft?.let { ReportDraft(it.aktivitas, it.pelajaran, it.kendala) }
                 }
                 if (text != null) ReportDetails(text, "")
@@ -171,8 +209,8 @@ internal fun previewIssueSummary(issues: List<String>): String = issues.flatMap 
     .filter { it.isNotBlank() && it != "Periksa aktivitas berikut:" }
     .map { line ->
         val number = Regex("^Butir (\\d+):").find(line)?.groupValues?.get(1)
-        if (number != null) "Butir $number belum dapat diolah otomatis."
-        else if (line.length > 160) "Format sumber belum sesuai aturan draf otomatis."
+        if (number != null) "Butir $number belum dapat diolah otomatis"
+        else if (line.length > 160) "Format sumber belum sesuai aturan draf otomatis"
         else line
     }.distinct().take(3).joinToString("\n")
 
