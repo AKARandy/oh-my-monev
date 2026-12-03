@@ -10,8 +10,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -137,24 +140,38 @@ fun SessionTab(modifier: Modifier = Modifier) {
         }
     }
 
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(
-        modifier = modifier.fillMaxSize().imePadding().padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding()
+            .padding(
+                start = if (imeVisible) 8.dp else 20.dp,
+                end = if (imeVisible) 8.dp else 20.dp,
+                top = if (imeVisible) 8.dp else 28.dp,
+                bottom = if (imeVisible) 8.dp else 16.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(if (imeVisible) 8.dp else 16.dp),
     ) {
-        Text("Sesi", style = MaterialTheme.typography.headlineMedium)
-        Text("Login di halaman situs. Aplikasi menyimpan login untuk pemeriksaan dan pengisian berikutnya",
-            fontSize = 18.sp, lineHeight = 26.sp)
-        SessionStatusCard(
-            session = session,
-            checking = checking,
-            onCheck = ::checkSession,
-            onReload = browser?.let { view ->
-                {
-                    pageError = null
-                    view.reload()
-                }
-            },
-        )
+        if (!imeVisible) {
+            Text("Sesi", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                "Login di halaman situs. Aplikasi menyimpan login untuk pemeriksaan dan pengisian berikutnya",
+                fontSize = 18.sp,
+                lineHeight = 26.sp,
+            )
+            SessionStatusCard(
+                session = session,
+                checking = checking,
+                onCheck = ::checkSession,
+                onReload = browser?.let { view ->
+                    {
+                        pageError = null
+                        view.reload()
+                    }
+                },
+            )
+        }
         pageError?.let { errorMessage ->
             Surface(
                 modifier = Modifier.fillMaxWidth(),

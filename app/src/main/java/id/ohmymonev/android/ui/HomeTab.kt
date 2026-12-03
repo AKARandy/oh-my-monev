@@ -364,28 +364,24 @@ internal fun HomeTab(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            val needsLogin = status?.sessionActive == false || session.signedOut
             ReportStatus(
                 status = when {
                     checkingStatus || confirmingSession -> ReportStatusLabel.CHECKING
                     status?.today == TodayState.FILLED -> ReportStatusLabel.SUBMITTED
                     status?.today == TodayState.UNFILLED && status.sessionActive == true -> ReportStatusLabel.MISSING
                     status?.today == TodayState.LIBUR || status?.today == TodayState.LEAVE -> ReportStatusLabel.NOT_REQUIRED
-                    status?.sessionActive == false || session.signedOut -> ReportStatusLabel.LOGIN_REQUIRED
+                    needsLogin -> ReportStatusLabel.LOGIN_REQUIRED
                     else -> ReportStatusLabel.UNAVAILABLE
                 },
                 canRecheck = !checkingStatus && !session.initializing,
                 onRecheck = { refreshSiteStatus() },
             )
-            if (!checkingStatus && !confirmingSession && status?.today == TodayState.UNKNOWN && !status.error.isNullOrBlank()) {
+            if (!needsLogin && !checkingStatus && !confirmingSession && status?.today == TodayState.UNKNOWN && !status.error.isNullOrBlank()) {
                 Text(status.error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
-            if (!ready && (session.usable || status?.sessionActive == false || session.signedOut)) {
-                Text(readiness.missing(), style = MaterialTheme.typography.bodyMedium)
-            } else if (!notificationsOn) {
-                Text("Aktifkan notifikasi", style = MaterialTheme.typography.bodyMedium)
-            }
-            if (status?.sessionActive == false || session.signedOut) {
-                TextButton(onClick = loggedClick("HomeTab:346", onOpenSession)) { Text("Login ke Monev") }
+            if (needsLogin) {
+                Button(onClick = loggedClick("HomeTab:346", onOpenSession)) { Text("Login ke Monev") }
             }
         }
 
