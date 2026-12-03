@@ -163,4 +163,58 @@ class AppUpdateControllerTest {
         val phase = waitUntil { it is AppUpdatePhase.Failed } as AppUpdatePhase.Failed
         assertEquals("Tidak ada koneksi.", phase.message)
     }
+
+    @Test
+    fun pendingChangelogShowsOnlyOnceAfterMatchingUpdateIsInstalled() = runBlocking {
+        val apkBytes = "fake-new-apk".toByteArray()
+        val hex = sha256(apkBytes)
+        val notes = """
+            Added:
+            - Menambahkan X
+            - Menambahkan Y
+            - Modifikasi Z
+
+            Removed:
+            - Menghilangkan A
+        """.trimIndent()
+        val release = UpdateRelease(
+            tag = "v1.2.0",
+            versionName = "1.2.0",
+            notes = notes,
+            apkUrl = "https://github.com/AKARandy/oh-my-monev/releases/download/v1.2.0/oh-my-monev-v1.2.0.apk",
+            apkName = "oh-my-monev-v1.2.0.apk",
+            apkSizeBytes = apkBytes.size.toLong(),
+            expectedSha256 = hex,
+            sha256Url = null,
+        )
+        val fake = object : UpdateTransport {
+            override suspend fun fetchText(url: String, maxBytes: Int) = ""
+            override suspend fun download(
+                url: String,
+                target: File,
+                expectedSizeBytes: Long,
+                maxBytes: Long,
+                onProgress: (Int) -> Unit,
+            ): String {
+                target.writeBytes(apkBytes)
+                return hex
+            }
+        }
+        AppUpdateController.resetForTest(transport = fake, currentVersion = { "1.1.0" }, isDevBuild = { false })
+
+        AppUpdateController.startDownload(context, release)
+        waitUntil { it is AppUpdatePhase.ReadyToInstall }
+
+        // Still on old version -> must NOT pop before install completes.
+        assertEquals(null, AppUpdateController.consumePendingChangelog(context))
+
+        // App restarts on the newly installed version -> pops once.
+        AppUpdateController.resetForTest(transport = fake, currentVersion = { "1.2.0" }, isDevBuild = { false })
+        val first = AppUpdateController.consumePendingChangelog(context)
+        assertEquals("1.2.0", first?.versionName)
+        assertEquals(notes, first?.notes)
+
+        // Subsequent launch -> never pops again.
+        assertEquals(null, AppUpdateController.consumePendingChangelog(context))
+    }
 }

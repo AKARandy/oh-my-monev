@@ -83,11 +83,15 @@ data class UpdateRelease(
             .joinToString(" ")
         return if (cleaned.length <= maxChars) cleaned else cleaned.take(maxChars - 1).trimEnd() + "…"
     }
+
+    /** Multi-line plain-text changelog preserving `Added:` / `Removed:` headers and bullets. */
+    fun formattedNotes(): String = AppUpdateParser.formatChangelog(notes)
 }
 
 object AppUpdateParser {
     private val json = Json { ignoreUnknownKeys = true }
     private val sha256Hex = Regex("^[0-9a-fA-F]{64}$")
+    private val headingPrefix = Regex("""^#+\s*""")
     private val trustedHosts = setOf(
         "github.com",
         "objects.githubusercontent.com",
@@ -176,5 +180,23 @@ object AppUpdateParser {
         val current = SemanticVersion.parse(currentVersionName) ?: return false
         val next = SemanticVersion.parse(candidate.versionName) ?: return false
         return next > current
+    }
+
+    fun formatChangelog(raw: String): String {
+        val lines = raw.lineSequence()
+            .map { it.trim().replace("**", "").replace("`", "") }
+            .filter { !it.startsWith("---") }
+            .map { headingPrefix.replace(it, "").trimEnd() }
+            .toList()
+        val out = mutableListOf<String>()
+        for (line in lines) {
+            if (line.isEmpty()) {
+                if (out.isNotEmpty() && out.last().isNotEmpty()) out += ""
+            } else {
+                out += line
+            }
+        }
+        while (out.isNotEmpty() && out.last().isEmpty()) out.removeAt(out.lastIndex)
+        return out.joinToString("\n")
     }
 }

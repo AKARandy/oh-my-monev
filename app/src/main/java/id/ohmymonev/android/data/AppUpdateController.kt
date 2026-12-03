@@ -7,6 +7,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import id.ohmymonev.android.BuildConfig
 import id.ohmymonev.core.update.AppUpdateParser
+import id.ohmymonev.core.update.SemanticVersion
 import id.ohmymonev.core.update.UpdateRelease
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -41,6 +42,8 @@ sealed interface AppUpdatePhase {
     ) : AppUpdatePhase
     data class Failed(val message: String, val release: UpdateRelease? = null) : AppUpdatePhase
 }
+
+data class PendingChangelog(val versionName: String, val notes: String)
 
 internal interface UpdateTransport {
     suspend fun fetchText(url: String, maxBytes: Int = 256 * 1024): String
@@ -164,6 +167,9 @@ object AppUpdateController {
     private const val PREFS_NAME = "app_update"
     private const val KEY_LAST_CHECK_MS = "last_check_ms"
     private const val KEY_DISMISSED_TAG = "dismissed_tag"
+    private const val KEY_PENDING_CHANGELOG_VERSION = "pending_changelog_version"
+    private const val KEY_PENDING_CHANGELOG_NOTES = "pending_changelog_notes"
+    private const val KEY_SHOWN_CHANGELOG_VERSION = "shown_changelog_version"
     private const val UPDATES_DIR = "updates"
     private const val CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
     private const val MAX_APK_BYTES = 100L * 1024L * 1024L
@@ -299,6 +305,7 @@ object AppUpdateController {
                     partFile.delete()
                     throw IOException("Berkas pembaruan tidak dapat disimpan.")
                 }
+                savePendingChangelog(appContext, release)
                 _state.value = AppUpdatePhase.ReadyToInstall(release, finalFile)
             } catch (_: CancellationException) {
                 partFile.delete()
@@ -335,6 +342,9 @@ object AppUpdateController {
             return false
         }
         val appContext = context.applicationContext
+        (_state.value as? AppUpdatePhase.ReadyToInstall)?.release?.let {
+            savePendingChangelog(appContext, it)
+        }
         if (!appContext.packageManager.canRequestPackageInstalls()) {
             _state.update { current ->
                 if (current is AppUpdatePhase.ReadyToInstall) current.copy(needsPermissionHint = true) else current
@@ -353,6 +363,48 @@ object AppUpdateController {
         }
         context.startActivity(intent)
         return true
+    }
+
+    /**
+     * Returns the pending changelog once right after the matching update is installed,
+     * and marks it shown immediately so it never pops again.
+     */
+    fun consumePendingChangelog(context: Context): PendingChangelog? {
+        val sp = prefs(context.applicationContext)
+        val pendingVersion = sp.getString(KEY_PENDING_CHANGELOG_VERSION, null)?.trim().orEmpty()
+        val pendingNotes = sp.getString(KEY_PENDING_CHANGELOG_NOTES, null).orEmpty()
+        if (pendingVersion.isEmpty()) return null
+        val shown = sp.getString(KEY_SHOWN_CHANGELOG_VERSION, null)?.trim()
+        if (shown == pendingVersion) return null
+        if (!versionMatchesCurrent(currentVersion(), pendingVersion)) return null
+        sp.edit()
+            .putString(KEY_SHOWN_CHANGELOG_VERSION, pendingVersion)
+            .remove(KEY_PENDING_CHANGELOG_VERSION)
+            .remove(KEY_PENDING_CHANGELOG_NOTES)
+            .commit()
+        val formatted = AppUpdateParser.formatChangelog(pendingNotes)
+        if (formatted.isBlank()) return null
+        return PendingChangelog(pendingVersion, formatted)
+    }
+
+    private fun savePendingChangelog(appContext: Context, release: UpdateRelease) {
+        val formatted = release.formattedNotes()
+        if (formatted.isBlank()) return
+        prefs(appContext).edit()
+            .putString(KEY_PENDING_CHANGELOG_VERSION, release.versionName)
+            .putString(KEY_PENDING_CHANGELOG_NOTES, formatted)
+            .apply()
+    }
+
+    private fun versionMatchesCurrent(currentRaw: String, pendingRaw: String): Boolean {
+        val current = SemanticVersion.parse(currentRaw)
+        val pending = SemanticVersion.parse(pendingRaw)
+        if (current != null && pending != null) {
+            if (current == pending) return true
+            return current.preRelease != null && pending.preRelease != null &&
+                current.major == pending.major && current.minor == pending.minor && current.patch == pending.patch
+        }
+        return currentRaw.trim() == pendingRaw.trim()
     }
 
     private fun existingVerifiedApk(appContext: Context, release: UpdateRelease): File? {

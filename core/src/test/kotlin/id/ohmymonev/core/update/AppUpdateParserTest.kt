@@ -100,6 +100,33 @@ class AppUpdateParserTest {
     }
 
     @Test
+    fun formatsAddedAndRemovedChangelogCleanly() {
+        val raw = """
+            ### Added:
+            - Menambahkan **X**
+            - Menambahkan `Y`
+            - Modifikasi Z
+
+
+            ### Removed:
+            - Menghilangkan A
+            ---
+        """.trimIndent()
+
+        val expected = """
+            Added:
+            - Menambahkan X
+            - Menambahkan Y
+            - Modifikasi Z
+
+            Removed:
+            - Menghilangkan A
+        """.trimIndent()
+
+        assertEquals(expected, AppUpdateParser.formatChangelog(raw))
+    }
+
+    @Test
     fun parsesSha256SumsFileAccurately() {
         val hash = "0123456789abcdef".repeat(4)
         val content = "$hash  oh-my-monev-v1.2.0.apk\n"
