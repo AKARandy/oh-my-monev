@@ -7,7 +7,7 @@ internal fun RunRecord.provenanceSummary(separator: String = " · "): String = l
         "AUTHORED" -> "Draf Anda"
         "TEMPLATE" -> "Templat Anda"
         "RULES" -> "Lanjutan aturan"
-        "MODEL" -> "Parafrasa model"
+        "MODEL" -> "Parafrasa AI"
         else -> "Sumber tidak diketahui"
     },
     when (locationSource) {
@@ -33,7 +33,7 @@ internal fun RunRecord.provenanceDetails(): List<Pair<String, String>> = buildLi
         "AUTHORED" -> "Tulisan Anda"
         "TEMPLATE" -> "Templat"
         "RULES" -> "Aturan"
-        "MODEL" -> "Model"
+        "MODEL" -> "AI"
         else -> value
     }) }
     sourceDate?.let { add("Tanggal sumber" to it) }
@@ -51,7 +51,6 @@ internal fun RunRecord.provenanceDetails(): List<Pair<String, String>> = buildLi
         "not_eligible" -> "Lokasi tidak dipakai"
         else -> value.replace('_', ' ')
     }) }
-    lastStage?.let { add("Tahap" to it.replace('_', ' ')) }
     verification?.let { value -> add("Pemeriksaan" to when (value) {
         "CONFIRMED" -> "Terkonfirmasi"
         "UNCONFIRMED" -> "Belum terkonfirmasi"

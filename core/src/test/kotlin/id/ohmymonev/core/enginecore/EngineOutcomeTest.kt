@@ -14,6 +14,7 @@ class EngineOutcomeTest {
             "LOGIN_REQUIRED",
             "LOADING_TIMEOUT",
             "DAY_NOT_FILLABLE",
+            "ALREADY_FILLED",
             "LOCATION_CHECK_FAILS",
             "FILL_OK",
             "READBACK_MISMATCH",

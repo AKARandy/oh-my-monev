@@ -32,9 +32,27 @@ class RunRecordProvenanceTest {
                 "Pratinjau" to "Dipakai ulang",
                 "Lokasi" to "Perkiraan IP",
                 "Alasan IP" to "Lokasi mati",
-                "Tahap" to "submit",
                 "Pemeriksaan" to "Terkonfirmasi",
             ),
+            record.provenanceDetails(),
+        )
+    }
+
+    @Test
+    fun `preflight already-filled record hides stage and verification`() {
+        val record = RunRecord(
+            date = "2026-11-12",
+            attemptedAtISO = "2026-11-12T22:30:00+07:00",
+            outcome = EngineOutcome.ALREADY_FILLED,
+            attempt = 1,
+            detail = "Laporan sudah tercatat di situs Monev.",
+            trigger = "EMERGENCY",
+            lastStage = "preflight",
+            verification = null,
+        )
+
+        assertEquals(
+            listOf("Pemicu" to "Darurat"),
             record.provenanceDetails(),
         )
     }

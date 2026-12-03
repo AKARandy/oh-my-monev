@@ -49,20 +49,21 @@ private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
 private const val MAX_ROWS = 100
 
 private fun plain(outcome: EngineOutcome): String = when (outcome) {
-    EngineOutcome.UNKNOWN -> "Hasil tidak jelas."
-    EngineOutcome.LOGIN_REQUIRED -> "Sesi habis. Login ulang."
-    EngineOutcome.LOADING_TIMEOUT -> "Situs lama terbuka."
-    EngineOutcome.DAY_NOT_FILLABLE -> "Hari ini tidak bisa diisi."
-    EngineOutcome.LOCATION_CHECK_FAILS -> "Lokasi tidak terbaca."
-    EngineOutcome.FILL_OK -> "Sudah diisi, belum dikirim."
-    EngineOutcome.READBACK_MISMATCH -> "Isian tidak cocok. Tidak dikirim."
-    EngineOutcome.SUBMITTED -> "Sudah dikirim."
-    EngineOutcome.SUBMIT_FAILED -> "Gagal kirim."
-    EngineOutcome.RETRYABLE_ERROR -> "Koneksi gagal, dicoba lagi."
+    EngineOutcome.UNKNOWN -> "Hasil tidak jelas"
+    EngineOutcome.LOGIN_REQUIRED -> "Sesi habis. Login ulang"
+    EngineOutcome.LOADING_TIMEOUT -> "Situs lama terbuka"
+    EngineOutcome.DAY_NOT_FILLABLE -> "Hari ini tidak bisa diisi"
+    EngineOutcome.ALREADY_FILLED -> "Hari ini sudah diisi di luar aplikasi"
+    EngineOutcome.LOCATION_CHECK_FAILS -> "Lokasi tidak terbaca"
+    EngineOutcome.FILL_OK -> "Sudah diisi, belum dikirim"
+    EngineOutcome.READBACK_MISMATCH -> "Isian tidak cocok. Tidak dikirim"
+    EngineOutcome.SUBMITTED -> "Sudah dikirim"
+    EngineOutcome.SUBMIT_FAILED -> "Gagal kirim"
+    EngineOutcome.RETRYABLE_ERROR -> "Koneksi gagal, dicoba lagi"
 }
 
 private fun dotColor(outcome: EngineOutcome): Color = when (outcome) {
-    EngineOutcome.SUBMITTED, EngineOutcome.FILL_OK -> Color(0xFF17613A)
+    EngineOutcome.SUBMITTED, EngineOutcome.FILL_OK, EngineOutcome.ALREADY_FILLED -> Color(0xFF17613A)
     EngineOutcome.DAY_NOT_FILLABLE -> Color(0xFF5F6570)
     EngineOutcome.LOGIN_REQUIRED,
     EngineOutcome.LOADING_TIMEOUT,
@@ -122,7 +123,7 @@ fun LogTab(modifier: Modifier = Modifier) {
             ) {
                 Text("Catatan", style = MaterialTheme.typography.headlineMedium)
                 Text(
-                    "Hasil tiap percobaan.",
+                    "Hasil tiap percobaan",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -140,7 +141,7 @@ fun LogTab(modifier: Modifier = Modifier) {
             )
         } else if (records.isEmpty()) {
             Text(
-                "Belum ada catatan.",
+                "Belum ada catatan",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
