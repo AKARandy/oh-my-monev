@@ -5,7 +5,6 @@ package id.ohmymonev.android.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,11 +47,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
@@ -187,6 +188,19 @@ fun ScheduleTab(modifier: Modifier = Modifier, onOpenSession: () -> Unit = {}) {
     }
 
     val scrollState = rememberScrollState()
+    var guideExpanded by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(guideExpanded) {
+        if (guideExpanded) {
+            androidx.compose.runtime.withFrameNanos { }
+            scrollState.animateScrollTo(
+                value = scrollState.maxValue,
+                animationSpec = androidx.compose.animation.core.tween(
+                    durationMillis = 350,
+                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                ),
+            )
+        }
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -201,6 +215,16 @@ fun ScheduleTab(modifier: Modifier = Modifier, onOpenSession: () -> Unit = {}) {
                 "Mengikuti hari kerja profil Monev (WIB)",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                buildAnnotatedString {
+                    append("Semua fitur di sini hanya berjalan jika hari ini ")
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                        append("belum absen")
+                    }
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
@@ -308,7 +332,6 @@ fun ScheduleTab(modifier: Modifier = Modifier, onOpenSession: () -> Unit = {}) {
             controlsEnabled = ready && current.masterEnabled && !modelBusy,
             effective = ready && current.reminderEnabled && current.masterEnabled,
             paused = !ready && current.masterEnabled && current.reminderEnabled,
-            detail = "Memeriksa apakah laporan hari ini sudah terkirim. Bila belum, alarm berbunyi sampai Anda mematikan atau menundanya",
             actionLabel = "Suara dan getar",
             onAction = {
                 id.ohmymonev.android.schedule.ReminderNotifications(context).openSettings()
@@ -331,41 +354,6 @@ fun ScheduleTab(modifier: Modifier = Modifier, onOpenSession: () -> Unit = {}) {
             controlsEnabled = ready && current.masterEnabled && !modelBusy,
             effective = ready && current.escalationEnabled && current.masterEnabled,
             paused = !ready && current.masterEnabled && current.escalationEnabled,
-            detail = when (current.escalationSource) {
-                ScheduleSettings.ContentSource.TEMPLATE ->
-                    "Terpicu pada jam terjadwal bila belum terkirim. Mengirim isi tetap dari Template laporan Anda"
-                ScheduleSettings.ContentSource.PREVIOUS_REPORT ->
-                    "Terpicu pada jam terjadwal bila belum terkirim. Mengirim ulang laporan hari kerja sebelumnya persis sama"
-                ScheduleSettings.ContentSource.AUTOMATIC ->
-                    "Terpicu pada jam terjadwal bila belum terkirim. Isian melanjutkan laporan hari kerja sebelumnya (eksperimental)"
-            },
-            extraContent = {
-                Row(
-                    modifier = Modifier.fillMaxWidth().testTag("template-card"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Template laporan", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            if (template == null) "Belum dibuat" else "Siap dipakai",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    TextButton(
-                        onClick = loggedClick("ScheduleTab:618") { editingTemplate = true },
-                        enabled = ready && !modelBusy,
-                        modifier = Modifier.testTag("template-edit"),
-                    ) {
-                        Text("Atur", fontSize = 16.sp)
-                    }
-                }
-            },
-            actionLabel = if (modelReady) "Hapus AI isi otomatis" else null,
-            actionEnabled = ready && !modelBusy,
-            showActionWhenInactive = true,
-            onAction = { confirmModelDelete = true },
-            errorText = modelDeleteError,
             onToggle = { on ->
                 if (!on) save { it.copy(escalationEnabled = false) }
                 else if (current.escalationSource == ScheduleSettings.ContentSource.AUTOMATIC && !modelReady ||
@@ -375,6 +363,43 @@ fun ScheduleTab(modifier: Modifier = Modifier, onOpenSession: () -> Unit = {}) {
             },
         ) {
             editing = AlarmId.ESCALATION
+        }
+
+        TextButton(
+            onClick = loggedClick("ScheduleTab:guide") { guideExpanded = !guideExpanded },
+            modifier = Modifier.testTag("schedule-guide-toggle"),
+        ) {
+            Text(if (guideExpanded) "Tutup cara kerja" else "Cara kerja", style = MaterialTheme.typography.bodyMedium)
+        }
+        if (guideExpanded) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().testTag("schedule-guide-card"),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Alarm absen", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Berbunyi pada jam terjadwal jika hari ini belum absen sampai Anda mematikan atau menundanya",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Pengisian darurat", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Mengisi dan mengirim laporan secara otomatis apabila lupa mengisi absen, dengan cara mengisinya bisa berbagai macam, yaitu Template, Laporan sebelumnya, atau AI",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -408,6 +433,8 @@ fun ScheduleTab(modifier: Modifier = Modifier, onOpenSession: () -> Unit = {}) {
             onOpenTemplate = if (which == AlarmId.ESCALATION) { { editingTemplate = true } } else null,
             onDownloadModel = { confirmDownload = true },
             onCancelDownload = { ModelTransferController.cancelDownload() },
+            onDeleteModel = if (which == AlarmId.ESCALATION && modelReady && !modelBusy) { { confirmModelDelete = true } } else null,
+            modelDeleteError = if (which == AlarmId.ESCALATION) modelDeleteError else null,
             onDismiss = { editing = null },
             onSave = { time, enabled, days, source ->
                 val persist: () -> Unit = {
@@ -572,6 +599,8 @@ internal fun AlarmEditor(
     onOpenTemplate: (() -> Unit)? = null,
     onDownloadModel: (() -> Unit)? = null,
     onCancelDownload: (() -> Unit)? = null,
+    onDeleteModel: (() -> Unit)? = null,
+    modelDeleteError: String? = null,
     onDismiss: () -> Unit,
     onSave: (LocalTime, Boolean, Set<DayOfWeek>, ScheduleSettings.ContentSource) -> Unit,
 ) {
@@ -585,6 +614,19 @@ internal fun AlarmEditor(
         id.ohmymonev.android.schedule.WorkDaysStore(context).days()
     }
     val editorScrollState = rememberScrollState()
+    var templateScrollTrigger by remember { mutableStateOf(0) }
+    LaunchedEffect(templateScrollTrigger) {
+        if (templateScrollTrigger > 0) {
+            androidx.compose.runtime.withFrameNanos { }
+            editorScrollState.animateScrollTo(
+                value = editorScrollState.maxValue,
+                animationSpec = androidx.compose.animation.core.tween(
+                    durationMillis = 350,
+                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                ),
+            )
+        }
+    }
     var hour by remember(title, initialTime, initialEnabled, initialDays, initialSource) {
         mutableStateOf(initialTime.hour.toString().padStart(2, '0'))
     }
@@ -602,7 +644,7 @@ internal fun AlarmEditor(
     val effectiveEnabled = enabled && !sourceNotReady
     AlertDialog(
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).windowInsetsPadding(WindowInsets.safeDrawing),
+        modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 20.dp, vertical = 24.dp),
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -643,9 +685,9 @@ internal fun AlarmEditor(
                             modifier = Modifier.testTag("editor-enable-toggle"),
                         )
                     }
-                    if (sourceNotReady) {
+                    if (autoBlocked) {
                         Text(
-                            if (templateBlocked) "Buat template dulu untuk mengaktifkan" else "Unduh AI dulu untuk mengaktifkan",
+                            "Unduh AI dulu untuk mengaktifkan",
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -657,7 +699,10 @@ internal fun AlarmEditor(
                     SourceOption(
                         "Template saya",
                         selected = source == ScheduleSettings.ContentSource.TEMPLATE,
-                    ) { source = ScheduleSettings.ContentSource.TEMPLATE }
+                    ) {
+                        source = ScheduleSettings.ContentSource.TEMPLATE
+                        templateScrollTrigger++
+                    }
                     SourceOption(
                         "Laporan hari kerja sebelumnya",
                         selected = source == ScheduleSettings.ContentSource.PREVIOUS_REPORT,
@@ -669,7 +714,7 @@ internal fun AlarmEditor(
                     Text(
                         when (source) {
                             ScheduleSettings.ContentSource.TEMPLATE ->
-                                "Mengisi dan mengirim teks tetap yang sudah Anda tulis sendiri di Template laporan. Paling aman karena Anda yang buat dan atur sendiri"
+                                "Mengirim teks dari template laporan yang anda buat"
                             ScheduleSettings.ContentSource.PREVIOUS_REPORT ->
                                 "Memakai laporan hari kerja sebelumnya sama persis"
                             ScheduleSettings.ContentSource.AUTOMATIC ->
@@ -730,6 +775,19 @@ internal fun AlarmEditor(
                             Text(it, fontSize = 18.sp, lineHeight = 26.sp, color = MaterialTheme.colorScheme.error)
                         }
                     }
+                    if (source == ScheduleSettings.ContentSource.AUTOMATIC && autoReady) {
+                        onDeleteModel?.let {
+                            TextButton(
+                                onClick = loggedClick("ScheduleTab:editorDeleteModel", it),
+                                modifier = Modifier.testTag("editor-delete-model"),
+                            ) {
+                                Text("Hapus AI isi otomatis", fontSize = 18.sp)
+                            }
+                        }
+                        modelDeleteError?.let {
+                            Text(it, fontSize = 18.sp, lineHeight = 26.sp, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
                 }
             }
         },
@@ -775,9 +833,22 @@ internal fun TemplateEditor(
         templateIssues(aktivitas, pelajaran, kendala)
     }
     val editorScrollState = rememberScrollState()
+    var templateScrollTrigger by remember { mutableStateOf(0) }
+    LaunchedEffect(templateScrollTrigger) {
+        if (templateScrollTrigger > 0) {
+            androidx.compose.runtime.withFrameNanos { }
+            editorScrollState.animateScrollTo(
+                value = editorScrollState.maxValue,
+                animationSpec = androidx.compose.animation.core.tween(
+                    durationMillis = 350,
+                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                ),
+            )
+        }
+    }
     AlertDialog(
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).windowInsetsPadding(WindowInsets.safeDrawing),
+        modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 20.dp, vertical = 24.dp),
         onDismissRequest = { if (dirty) confirmDiscard = true else onDismiss() },
         title = { Text("Templat laporan") },
         text = {
@@ -877,7 +948,7 @@ private fun AlarmCard(
     controlsEnabled: Boolean,
     paused: Boolean = false,
     modeBadge: String? = null,
-    detail: String,
+    detail: String? = null,
     extraContent: (@Composable () -> Unit)? = null,
     actionLabel: String? = null,
     actionEnabled: Boolean = true,
@@ -889,6 +960,8 @@ private fun AlarmCard(
 ) {
     val textColor = if (controlsEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
+        onClick = loggedClick("ScheduleTab:alarmCard", onOpen),
+        enabled = controlsEnabled,
         modifier = Modifier.fillMaxWidth().testTag("alarm-card-$title"),
         shape = RoundedCornerShape(20.dp),
         color = if (controlsEnabled) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
@@ -911,11 +984,6 @@ private fun AlarmCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(
-                        enabled = controlsEnabled,
-                        onClick = loggedClick("ScheduleTab:alarmArea", onOpen),
-                    )
                     .testTag("alarm-schedule-area-$title"),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -972,13 +1040,31 @@ private fun AlarmCard(
                     )
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            detail.split('\n').forEach { instruction ->
-                Text(
-                    instruction,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = textColor,
-                )
+            if (!detail.isNullOrBlank()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                detail.split('\n').forEach { instruction ->
+                    val styled = buildAnnotatedString {
+                        val needle = "belum absen"
+                        var cursor = 0
+                        while (true) {
+                            val match = instruction.indexOf(needle, startIndex = cursor, ignoreCase = true)
+                            if (match < 0) {
+                                append(instruction.substring(cursor))
+                                break
+                            }
+                            append(instruction.substring(cursor, match))
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                                append(instruction.substring(match, match + needle.length))
+                            }
+                            cursor = match + needle.length
+                        }
+                    }
+                    Text(
+                        styled,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = textColor,
+                    )
+                }
             }
             extraContent?.invoke()
             if (actionLabel != null && onAction != null && (effective || showActionWhenInactive)) {

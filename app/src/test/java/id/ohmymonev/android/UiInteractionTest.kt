@@ -172,7 +172,9 @@ class UiInteractionTest {
         }
         compose.waitForIdle()
         compose.onNodeWithTag("editor-enable-toggle").assertIsNotEnabled()
-        compose.onNodeWithText("Buat template dulu untuk mengaktifkan").assertExists()
+        org.junit.Assert.assertTrue(
+            compose.onAllNodesWithText("Buat template dulu untuk mengaktifkan").fetchSemanticsNodes().isEmpty(),
+        )
         compose.onNodeWithText("Simpan").assertIsEnabled().performClick()
         compose.waitForIdle()
         org.junit.Assert.assertEquals(false, savedEnabled)
@@ -361,5 +363,47 @@ class UiInteractionTest {
         compose.onNodeWithText("22:30").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Sumber isian (Pilih satu)").assertExists()
+        compose.onNodeWithText("Batal").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Alarm absen").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Jam (WIB, 24 jam)").assertExists()
+        compose.onNodeWithText("Batal").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Pengisian darurat").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Sumber isian (Pilih satu)").assertExists()
+    }
+
+    @Test
+    fun selectingTemplateSayaUpdatesBodyCopyWithoutEnableHelperAndShowsAturTemplate() {
+        compose.setContent {
+            OhMyMonevTheme {
+                AlarmEditor(
+                    title = "Pengisian darurat",
+                    initialTime = LocalTime.of(22, 30),
+                    initialEnabled = false,
+                    initialDays = setOf(DayOfWeek.MONDAY),
+                    initialSource = ScheduleSettings.ContentSource.PREVIOUS_REPORT,
+                    templateReady = false,
+                    autoReady = false,
+                    profileDays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY),
+                    onOpenTemplate = {},
+                    onDismiss = {},
+                    onSave = { _, _, _, _ -> },
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Template saya").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Mengirim teks dari template laporan yang anda buat").assertExists()
+        org.junit.Assert.assertTrue(
+            compose.onAllNodesWithText("Buat template dulu untuk mengaktifkan").fetchSemanticsNodes().isEmpty(),
+        )
+        compose.onNodeWithTag("editor-open-template").assertExists()
+        compose.onNodeWithText("Atur template").assertExists()
     }
 }

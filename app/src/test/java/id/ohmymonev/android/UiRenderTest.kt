@@ -29,6 +29,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onLast
@@ -125,8 +126,6 @@ class UiRenderTest {
                 compose.onNodeWithTag("alarm-card-$title")
                     .captureRoboImage(screenshotPath("forge-card-${index + 1}${if (masterEnabled) "" else "-disabled"}${if (fontScale > 1f) "-large-text" else ""}"))
             }
-            compose.onNodeWithTag("template-card")
-                .captureRoboImage(screenshotPath("forge-template-card${if (masterEnabled) "" else "-disabled"}${if (fontScale > 1f) "-large-text" else ""}"))
         }
     }
 
@@ -159,14 +158,26 @@ class UiRenderTest {
     }
     @Test @Config(qualifiers = "w360dp-h800dp-xhdpi")
     fun homeLargeText() = signedOutHome("forge-home-large-text", 1.3f)
-    @Test fun emergencyEditorTemplate() = capture("forge-emergency-editor", "Jam (WIB") {
-        AlarmEditor(
-            title = "Pengisian darurat", initialTime = LocalTime.of(22, 30), initialEnabled = true,
-            initialDays = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
-            initialSource = ScheduleSettings.ContentSource.TEMPLATE, templateReady = true,
-            onOpenTemplate = {},
-            onDismiss = {}, onSave = { _, _, _, _ -> },
-        )
+    @Test fun emergencyEditorTemplate() {
+        compose.setContent {
+            OhMyMonevTheme {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    AlarmEditor(
+                        title = "Pengisian darurat", initialTime = LocalTime.of(22, 30), initialEnabled = false,
+                        initialDays = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
+                        initialSource = ScheduleSettings.ContentSource.PREVIOUS_REPORT, templateReady = false,
+                        onOpenTemplate = {},
+                        onDismiss = {}, onSave = { _, _, _, _ -> },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Template saya").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Mengirim teks dari template laporan yang anda buat").assertExists()
+        compose.onNodeWithTag("editor-open-template").assertExists()
+        compose.onAllNodes(isRoot()).onLast().captureRoboImage(screenshotPath("forge-emergency-editor"))
     }
     @Test fun emergencyEditorAutomatic() = capture("forge-emergency-editor-automatic", "Jam (WIB") {
         AlarmEditor(
@@ -442,11 +453,71 @@ class UiRenderTest {
                 val content = if (name == "META.json") """{"version":"${id.ohmymonev.android.data.ModelStore.VERSION}"}""" else "ok"
                 File(modelDir, name).writeText(content)
             }
-            capture("schedule-delete-in-card", "Hapus AI isi otomatis") { ScheduleTab() }
-            compose.onNodeWithTag("alarm-action-Pengisian darurat").assertIsEnabled()
+            compose.setContent {
+                OhMyMonevTheme {
+                    Surface(color = MaterialTheme.colorScheme.background) { ScheduleTab() }
+                }
+            }
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Pengisian darurat").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+            org.junit.Assert.assertTrue(
+                compose.onAllNodesWithText("Hapus AI isi otomatis").fetchSemanticsNodes().isEmpty(),
+            )
+            org.junit.Assert.assertTrue(
+                compose.onAllNodesWithTag("template-card").fetchSemanticsNodes().isEmpty(),
+            )
         } finally {
             modelDir.deleteRecursively()
         }
+    }
+
+    @Test fun emergencyEditorDeleteModelProof() {
+        compose.setContent {
+            OhMyMonevTheme {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    AlarmEditor(
+                        title = "Pengisian darurat",
+                        initialTime = LocalTime.of(22, 30),
+                        initialEnabled = true,
+                        initialDays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY),
+                        initialSource = ScheduleSettings.ContentSource.AUTOMATIC,
+                        autoReady = true,
+                        onDeleteModel = {},
+                        onDismiss = {},
+                        onSave = { _, _, _, _ -> },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-delete-model").performScrollTo()
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-delete-model").assertExists()
+        compose.onAllNodes(isRoot()).onLast().captureRoboImage(screenshotPath("schedule-delete-in-editor"))
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1400dp-xhdpi")
+    fun scheduleGuideExpandedProof() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        id.ohmymonev.android.schedule.readySession(app)
+        compose.setContent {
+            OhMyMonevTheme {
+                Surface(color = MaterialTheme.colorScheme.background) { ScheduleTab() }
+            }
+        }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Cara kerja").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("schedule-guide-toggle").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Tutup cara kerja").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("schedule-guide-card").assertExists()
+        compose.onAllNodes(isRoot()).onLast().captureRoboImage(screenshotPath("forge-schedule-guide-expanded"))
     }
 
     @Test fun updateBannerAvailableProof() {
