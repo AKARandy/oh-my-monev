@@ -1,6 +1,8 @@
 package id.ohmymonev.android
 
 import android.app.Application
+import android.app.NotificationManager
+import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
@@ -10,27 +12,39 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import id.ohmymonev.core.schedule.ScheduleSettings
+import androidx.test.core.app.ApplicationProvider
 import id.ohmymonev.android.data.ReportTemplate
+import id.ohmymonev.android.data.SessionRepository
+import id.ohmymonev.android.data.SessionTokenStore
 import id.ohmymonev.android.data.StoredDraft
 import id.ohmymonev.android.engine.PreparedReport
+import id.ohmymonev.android.engine.SiteStatus
+import id.ohmymonev.android.schedule.TimeSettingsStore
 import id.ohmymonev.android.ui.AlarmEditor
+import id.ohmymonev.android.ui.HomeTab
 import id.ohmymonev.android.ui.OhMyMonevTheme
 import id.ohmymonev.android.ui.PratinjauCard
 import id.ohmymonev.android.ui.RecordRow
 import id.ohmymonev.android.ui.TemplateEditor
 import id.ohmymonev.core.enginecore.EngineOutcome
 import id.ohmymonev.core.enginecore.RunRecord
+import id.ohmymonev.core.enginecore.TodayState
+import id.ohmymonev.core.schedule.ScheduleSettings
 import java.time.DayOfWeek
 import java.time.LocalTime
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -168,5 +182,184 @@ class UiInteractionTest {
         compose.onNodeWithTag("editor-enable-toggle").assertIsNotEnabled()
         compose.onNodeWithText("Unduh AI dulu untuk mengaktifkan").assertExists()
         compose.onNodeWithText("Simpan").assertIsEnabled()
+    }
+
+    @Test
+    fun previousReportOptionEnablesEmergencyToggleWithoutTemplateOrModel() {
+        var savedEnabled: Boolean? = null
+        var savedSource: ScheduleSettings.ContentSource? = null
+        compose.setContent {
+            OhMyMonevTheme {
+                AlarmEditor(
+                    title = "Pengisian darurat",
+                    initialTime = LocalTime.of(22, 30),
+                    initialEnabled = false,
+                    initialDays = setOf(DayOfWeek.MONDAY),
+                    initialSource = ScheduleSettings.ContentSource.TEMPLATE,
+                    templateReady = false,
+                    autoReady = false,
+                    profileDays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY),
+                    onDismiss = {},
+                    onSave = { _, en, _, src ->
+                        savedEnabled = en
+                        savedSource = src
+                    },
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-enable-toggle").assertIsNotEnabled()
+
+        compose.onNodeWithText("Laporan hari kerja sebelumnya").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Memakai laporan hari kerja sebelumnya sama persis").assertExists()
+        compose.onNodeWithTag("editor-enable-toggle").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Simpan").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(true, savedEnabled)
+        org.junit.Assert.assertEquals(ScheduleSettings.ContentSource.PREVIOUS_REPORT, savedSource)
+    }
+
+    @Test
+    fun homeTabHidesEmergencyPreviewWhileCheckingStatusAndWhenNotRequired() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val app = context as Application
+        Shadows.shadowOf(app).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        Shadows.shadowOf(context.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(false)
+
+        val session = runBlocking {
+            TimeSettingsStore(context).save(
+                ScheduleSettings(
+                    masterEnabled = true,
+                    escalationEnabled = true,
+                    escalationSource = ScheduleSettings.ContentSource.PREVIOUS_REPORT,
+                ),
+            )
+            val vault = SessionTokenStore(context) { SecretKeySpec(ByteArray(16) { 2 }, "AES") }
+            vault.save("fixture-token")
+            SessionRepository(context, vault).also {
+                it.confirm(requireNotNull(it.credentials()))
+            }
+        }
+
+        var gate = CompletableDeferred<SiteStatus>()
+        compose.setContent {
+            OhMyMonevTheme {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    HomeTab(
+                        sessionRepository = session,
+                        checkStatus = { _, _ -> gate.await() },
+                    )
+                }
+            }
+        }
+
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Memeriksa status…").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        org.junit.Assert.assertTrue(
+            "Preview card must stay hidden while checking status",
+            compose.onAllNodesWithTag("automatic-preview").fetchSemanticsNodes().isEmpty(),
+        )
+
+        gate.complete(SiteStatus(sessionActive = true, today = TodayState.LIBUR, deadline = null, days = emptyList(), account = "participant"))
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Tidak perlu laporan").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        org.junit.Assert.assertTrue(
+            "Preview card must stay hidden on off-days",
+            compose.onAllNodesWithTag("automatic-preview").fetchSemanticsNodes().isEmpty(),
+        )
+
+        gate = CompletableDeferred()
+        compose.onNodeWithText("Cek ulang").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Memeriksa status…").fetchSemanticsNodes().isNotEmpty()
+        }
+        org.junit.Assert.assertTrue(
+            "Preview card must hide again during recheck",
+            compose.onAllNodesWithTag("automatic-preview").fetchSemanticsNodes().isEmpty(),
+        )
+
+        gate.complete(SiteStatus(sessionActive = null, today = TodayState.UNKNOWN, deadline = null, days = emptyList(), error = "Offline"))
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Status belum dapat diperiksa").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        org.junit.Assert.assertTrue(
+            "Preview card must stay hidden when status is unavailable",
+            compose.onAllNodesWithTag("automatic-preview").fetchSemanticsNodes().isEmpty(),
+        )
+
+        gate = CompletableDeferred()
+        compose.onNodeWithText("Cek ulang").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Memeriksa status…").fetchSemanticsNodes().isNotEmpty()
+        }
+        gate.complete(SiteStatus(sessionActive = false, today = TodayState.UNKNOWN, deadline = null, days = emptyList()))
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Login untuk melanjutkan").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        org.junit.Assert.assertTrue(
+            "Preview card must stay hidden when login is required",
+            compose.onAllNodesWithTag("automatic-preview").fetchSemanticsNodes().isEmpty(),
+        )
+
+        gate = CompletableDeferred()
+        compose.onNodeWithText("Cek ulang").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Memeriksa status…").fetchSemanticsNodes().isNotEmpty()
+        }
+        gate.complete(SiteStatus(sessionActive = true, today = TodayState.UNFILLED, deadline = "23:59", days = emptyList(), account = "participant"))
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Belum terkirim").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithTag("automatic-preview").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("automatic-preview").assertExists()
+    }
+
+    @Test
+    fun tappingScheduleTimeOrModeBadgeOpensAlarmEditorDirectly() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        id.ohmymonev.android.schedule.readySession(context)
+        runBlocking {
+            TimeSettingsStore(context).save(
+                ScheduleSettings(
+                    masterEnabled = true,
+                    escalationSource = ScheduleSettings.ContentSource.PREVIOUS_REPORT,
+                ),
+            )
+        }
+        compose.setContent {
+            OhMyMonevTheme {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    id.ohmymonev.android.ui.ScheduleTab()
+                }
+            }
+        }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Mode: Laporan sebelumnya").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("20:00").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Jam (WIB, 24 jam)").assertExists()
+        compose.onNodeWithText("Batal").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Mode: Laporan sebelumnya").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Sumber isian (Pilih satu)").assertExists()
+        compose.onNodeWithText("Batal").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("22:30").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Sumber isian (Pilih satu)").assertExists()
     }
 }

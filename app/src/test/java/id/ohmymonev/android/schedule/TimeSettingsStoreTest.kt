@@ -138,4 +138,9 @@ class TimeSettingsStoreTest {
         assertTrue(settings.reminderEnabled)
     }
 
+    @Test fun previousReportSourceRoundTripsCleanly() = runBlocking {
+        store.save(ScheduleSettings(escalationSource = ScheduleSettings.ContentSource.PREVIOUS_REPORT))
+        assertEquals(ScheduleSettings.ContentSource.PREVIOUS_REPORT, store.settingsOnce().escalationSource)
+    }
+
 }

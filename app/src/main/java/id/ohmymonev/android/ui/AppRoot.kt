@@ -35,7 +35,7 @@ private data class TabSpec(val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
     TabSpec("Beranda", Icons.Filled.Home),
-    TabSpec("Otomatis", Icons.Filled.DateRange),
+    TabSpec("Automasi", Icons.Filled.DateRange),
     TabSpec("Log", Icons.AutoMirrored.Filled.List),
     TabSpec("Sesi", Icons.Filled.Person),
 )
@@ -43,13 +43,22 @@ private val tabs = listOf(
 private const val TAB_HOME = 0
 private const val TAB_SCHEDULE = 1
 private const val TAB_LOG = 2
-private const val TAB_SESSION = 3
+internal const val TAB_SESSION = 3
 
 @Composable
-fun AppRoot() {
+fun AppRoot(
+    requestedTab: Int? = null,
+    onConsumeRequestedTab: () -> Unit = {},
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     OhMyMonevTheme {
         var selectedTab by rememberSaveable { mutableIntStateOf(TAB_HOME) }
+        androidx.compose.runtime.LaunchedEffect(requestedTab) {
+            if (requestedTab != null) {
+                selectedTab = requestedTab
+                onConsumeRequestedTab()
+            }
+        }
         val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         Scaffold(
             modifier = Modifier.fillMaxSize(),

@@ -55,6 +55,7 @@ internal data class PreparedReport(
         )
         val tier = when {
             written != null || templateKey?.startsWith("TEMPLATE:") == true -> GenerationTier.TEMPLATE
+            templateKey == PreparedReportService.PREVIOUS_REPORT_KEY -> GenerationTier.PREVIOUS_REPORT
             neural -> GenerationTier.NEURAL
             else -> GenerationTier.CONTINUATION_RULES
         }
@@ -113,6 +114,7 @@ internal class PreparedReportService(
         val templateKey = when (fillMode) {
             ScheduleSettings.ContentSource.TEMPLATE ->
                 "TEMPLATE:" + (template?.let { "${it.aktivitas}\u0000${it.pelajaran}\u0000${it.kendala}".hashCode() } ?: "none")
+            ScheduleSettings.ContentSource.PREVIOUS_REPORT -> PREVIOUS_REPORT_KEY
             ScheduleSettings.ContentSource.AUTOMATIC -> "AUTOMATIC:" + ModelStore.VERSION
         }
         val neuralDone = fillMode == ScheduleSettings.ContentSource.AUTOMATIC &&
@@ -156,11 +158,24 @@ internal class PreparedReportService(
             // Mode templat: tanpa fallback. Templat kosong gagal jelas, bukan melompat ke lanjutan otomatis.
             sourceDate = date
             source = if (template == null) "Templat belum dibuat." else "Dari templat Anda."
-            outcome = if (template == null) GenerationOutcome.Failed(FailureReason.NO_SOURCE_MATERIAL, "Templat belum dibuat. Buka tab Otomatis, kartu Pengisian darurat.")
+            outcome = if (template == null) GenerationOutcome.Failed(FailureReason.NO_SOURCE_MATERIAL, "Templat belum dibuat. Buka tab Automasi, kartu Pengisian darurat.")
             else GeneratorPipeline(
                 templates = { ReportDraft(template.aktivitas, template.pelajaran, template.kendala) },
                 history = ReportHistory { null },
             ).generate(date)
+        } else if (fillMode == ScheduleSettings.ContentSource.PREVIOUS_REPORT) {
+            val previous = PastReportReader(context).read(date, api, profile)
+            material = previous.material
+            sourceDate = material?.date?.let(LocalDate::parse) ?: date
+            source = previous.message
+            sourceUnavailable = previous.unavailable
+            outcome = material?.let { report ->
+                GenerationOutcome.Generated(
+                    report.report(),
+                    GenerationTier.PREVIOUS_REPORT,
+                    listOf("dari laporan ${report.date}"),
+                )
+            } ?: GenerationOutcome.Failed(FailureReason.NO_SOURCE_MATERIAL, previous.message)
         } else if (fillMode == ScheduleSettings.ContentSource.AUTOMATIC) {
             var created: NeuralParaphraser? = null
             val paraphraser = try {
@@ -177,7 +192,7 @@ internal class PreparedReportService(
                 source = "Model otomatis belum diunduh."
                 outcome = GenerationOutcome.Failed(
                     FailureReason.NO_SOURCE_MATERIAL,
-                    "File mode otomatis belum diunduh. Buka tab Otomatis, kartu Pengisian darurat.")
+                    "File mode otomatis belum diunduh. Buka tab Automasi, kartu Pengisian darurat.")
             } else {
                 try {
                 val previous = PastReportReader(context).read(date, api, profile)
@@ -261,6 +276,7 @@ internal class PreparedReportService(
         private val SENTENCE_SPLIT = Regex("(?<=[.!?])\\s+")
         private val LEADING_MARKER = Regex("^(?:[-•]\\s*|\\d+[.)]\\s*)")
         private const val NEURAL_DONE_KEY = "neural_done"
+        internal const val PREVIOUS_REPORT_KEY = "PREVIOUS_REPORT"
 
         internal data class ActivityLine(val prefix: String, val sentences: List<String>)
 

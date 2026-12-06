@@ -30,8 +30,8 @@ data class ScheduleSettings(
     /** Pengisian darurat boleh jalan? Selalu isi lalu kirim. */
     val escalationEnabled: Boolean = false,
 
-    /** Sumber isian pengisian darurat: templat pengguna atau lanjutan otomatis (eksperimen). Wajib pilih satu. */
+    /** Sumber isian pengisian darurat: templat pengguna, laporan hari kerja sebelumnya, atau lanjutan otomatis (eksperimen). Wajib pilih satu. */
     val escalationSource: ContentSource = ContentSource.TEMPLATE,
 ) {
-    enum class ContentSource { TEMPLATE, AUTOMATIC }
+    enum class ContentSource { TEMPLATE, PREVIOUS_REPORT, AUTOMATIC }
 }

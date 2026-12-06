@@ -34,6 +34,7 @@ internal data class FeatureReadiness(val session: Boolean, val location: Boolean
         suspend fun rearm(context: Context) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val settings = TimeSettingsStore(context).settingsOnce()
             val readiness = readReady(context)
+            SessionKeepAliveWork.sync(context, SessionRepository.get(context).state.value)
             AlarmScheduler.armAll(context, settings)
             if (readiness.ready) {
                 if (settings.masterEnabled) GuardService.tryEnsure(context)

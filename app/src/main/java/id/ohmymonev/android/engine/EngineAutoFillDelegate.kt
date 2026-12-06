@@ -164,6 +164,7 @@ class EngineAutoFillDelegate(context: Context) : AutoFillDelegate {
                 val contentSource = when {
                     prepared.written != null -> "AUTHORED"
                     outcome.tier == GenerationTier.TEMPLATE -> "TEMPLATE"
+                    outcome.tier == GenerationTier.PREVIOUS_REPORT -> "PREVIOUS_REPORT"
                     outcome.tier == GenerationTier.NEURAL -> "MODEL"
                     else -> "RULES"
                 }
@@ -186,6 +187,7 @@ class EngineAutoFillDelegate(context: Context) : AutoFillDelegate {
                 val failureSource = when {
                     prepared.written != null -> "AUTHORED"
                     prepared.draft != null && settings.escalationSource == ScheduleSettings.ContentSource.TEMPLATE -> "TEMPLATE"
+                    prepared.draft != null && settings.escalationSource == ScheduleSettings.ContentSource.PREVIOUS_REPORT -> "PREVIOUS_REPORT"
                     prepared.neural -> "MODEL"
                     else -> null
                 }

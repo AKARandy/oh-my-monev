@@ -69,4 +69,27 @@ class RunRecordProvenanceTest {
         assertEquals("Sumber tidak diketahui", record.provenanceSummary())
         assertEquals(emptyList<Pair<String, String>>(), record.provenanceDetails())
     }
+
+    @Test
+    fun `previous report provenance labels source clearly`() {
+        val record = RunRecord(
+            date = "2026-11-12",
+            attemptedAtISO = "2026-11-12T22:30:00+07:00",
+            outcome = EngineOutcome.SUBMITTED,
+            attempt = 1,
+            trigger = "EMERGENCY",
+            contentSource = "PREVIOUS_REPORT",
+            sourceDate = "2026-11-11",
+            locationSource = "DEVICE",
+            verification = "CONFIRMED",
+        )
+
+        assertEquals("Laporan sebelumnya · Lokasi perangkat · Tercatat di Monev", record.provenanceSummary())
+        val details = record.provenanceDetails()
+        assertEquals(
+            true,
+            details.contains("Sumber isi" to "Laporan sebelumnya") &&
+                details.contains("Tanggal sumber" to "2026-11-11"),
+        )
+    }
 }

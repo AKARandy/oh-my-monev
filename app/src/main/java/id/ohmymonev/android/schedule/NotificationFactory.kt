@@ -99,7 +99,7 @@ class NotificationFactory(private val context: Context) {
             error != null -> "Periksa alarm" to error
             nextFireISO != null -> "$feature berikutnya" to formatFire(nextFireISO, today)
             else -> "Tidak ada jadwal aktif" to
-                "Periksa pilihan fitur dan hari di tab Otomatis."
+                "Periksa pilihan fitur dan hari di tab Automasi."
         }
         return builder(CHANNEL_GUARD)
             .setContentTitle(title)
@@ -154,6 +154,26 @@ class NotificationFactory(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
+    /** Peringatan saat sesi login Monev berakhir agar pengguna masuk ulang di tab Sesi. */
+    fun sessionExpired(): Notification {
+        val text = "Ketuk untuk login kembali di tab Sesi agar jadwal tetap berjalan"
+        val openSession = PendingIntent.getActivity(
+            context,
+            REQUEST_OPEN_SESSION,
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_OPEN_TAB, TAB_SESSION_EXTRA)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return builder(CHANNEL_REMINDER)
+            .setContentTitle("Sesi Monev berakhir")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openSession)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+    }
+
     // ------------------------------------------------------------- internal
 
     private fun builder(channelId: String): NotificationCompat.Builder =
@@ -182,7 +202,25 @@ class NotificationFactory(private val context: Context) {
         const val NOTIF_ID_AUTOFILL = 2002 // juga ID startForeground layanan
         const val NOTIF_ID_ESCALATION = 2003
         const val NOTIF_ID_GUARD = 2004
+        const val NOTIF_ID_SESSION_EXPIRED = 2005
+
+        const val EXTRA_OPEN_TAB = "open_tab"
+        const val TAB_SESSION_EXTRA = "session"
 
         private const val REQUEST_OPEN_APP = 3001
+        private const val REQUEST_OPEN_SESSION = 3002
+
+        fun notifySessionExpired(context: Context) {
+            val factory = NotificationFactory(context)
+            factory.ensureChannels()
+            if (factory.canPostNotifications()) {
+                NotificationManagerCompat.from(context).notify(NOTIF_ID_SESSION_EXPIRED, factory.sessionExpired())
+            }
+            id.ohmymonev.android.data.ActionLog.record(context, "session.expired.notified")
+        }
+
+        fun cancelSessionExpired(context: Context) {
+            NotificationManagerCompat.from(context).cancel(NOTIF_ID_SESSION_EXPIRED)
+        }
     }
 }

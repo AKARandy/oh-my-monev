@@ -24,17 +24,21 @@ internal class SessionTokenStore internal constructor(
     constructor(context: Context) : this(context, ::sessionKey, ::deleteSessionKey)
     constructor(context: Context, key: () -> SecretKey) : this(context, key, null)
 
+    private val appContext = context.applicationContext
     private val preferences = context.getSharedPreferences("monev_session", Context.MODE_PRIVATE)
 
     fun signedOut(): Boolean = preferences.getBoolean("signed_out", false)
 
-    fun read(): String? = runCatching {
+    fun read(): String? = try {
         val encoded = preferences.getString("credential", null) ?: return null
         val data = JSONObject(encoded)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(data.getString("iv"), Base64.NO_WRAP)))
         String(cipher.doFinal(Base64.decode(data.getString("data"), Base64.NO_WRAP)), Charsets.UTF_8)
-    }.getOrNull()
+    } catch (e: Exception) {
+        ActionLog.record(appContext, "session.vault.read_failed", e.javaClass.simpleName)
+        null
+    }
 
     fun save(token: String) {
         val cipher = try {

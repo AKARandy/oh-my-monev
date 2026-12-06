@@ -307,11 +307,11 @@ internal fun HomeTab(
     LaunchedEffect(settings) {
         settings?.let { s -> armedState = withContext(Dispatchers.IO) { AlarmScheduler.ensureArmed(context, s) } }
     }
-    LaunchedEffect(session.version, session.usable, notificationsOn, todayIso) {
+    LaunchedEffect(session.version, session.usable, notificationsOn, todayIso, settings?.escalationSource) {
         previewJob?.cancel()
         pratinjau = null
         pratinjauLoading = false
-        if (session.usable && notificationsOn) refreshPratinjau(allowModelRun = false)
+        if (settings != null && session.usable && notificationsOn) refreshPratinjau(allowModelRun = false)
     }
     LaunchedEffect(running) {
         if (running) {
@@ -408,9 +408,10 @@ internal fun HomeTab(
 
         val emergencyArmedTonight = settings?.masterEnabled == true &&
             settings?.escalationEnabled == true &&
-            status?.today != TodayState.FILLED &&
-            status?.today != TodayState.LIBUR &&
-            status?.today != TodayState.LEAVE
+            !checkingStatus &&
+            !confirmingSession &&
+            status?.today == TodayState.UNFILLED &&
+            status.sessionActive == true
         if (emergencyArmedTonight) {
             PratinjauCard(
                 prepared = pratinjau,
@@ -421,6 +422,7 @@ internal fun HomeTab(
                 isAutomatic = settings?.escalationSource == ScheduleSettings.ContentSource.AUTOMATIC,
                 loadingText = when (settings?.escalationSource) {
                     ScheduleSettings.ContentSource.TEMPLATE -> "Menyiapkan template…"
+                    ScheduleSettings.ContentSource.PREVIOUS_REPORT -> "Memuat laporan sebelumnya…"
                     ScheduleSettings.ContentSource.AUTOMATIC -> "Menyusun teks AI…"
                     else -> "Mencari laporan Hadir…"
                 },

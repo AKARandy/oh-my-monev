@@ -298,4 +298,68 @@ class PreparedReportServiceTest {
         assertTrue("Unicode bullet style should be preserved: $bulletsText", bulletsText.lines().all { it.startsWith("• ") })
         assertFalse("Unicode bullet source should not use dashes: $bulletsText", bulletsText.contains("- "))
     }
+
+    @Test fun previousReportModeCopiesLatestPresentReportVerbatimWithoutRunningModel() = runBlocking {
+        val session = session()
+        TimeSettingsStore(context).save(ScheduleSettings(escalationSource = ScheduleSettings.ContentSource.PREVIOUS_REPORT))
+        useFakeParaphraser = false
+
+        val first = service(session).prepare(allowModelRun = false)
+        val outcome = first.outcome()
+        assertTrue(outcome is GenerationOutcome.Generated)
+        val generated = outcome as GenerationOutcome.Generated
+        assertEquals(GenerationTier.PREVIOUS_REPORT, generated.tier)
+        assertEquals(activity, generated.draft.aktivitas)
+        assertEquals(lesson, generated.draft.pelajaran)
+        assertEquals(obstacle, generated.draft.kendala)
+        assertEquals("2026-11-06", first.sourceDate)
+        assertEquals(0, paraphraseCalls)
+        assertEquals(1, logCalls)
+
+        val second = service(session).prepare()
+        assertTrue(second.reusedPreview)
+        assertEquals(first.draft, second.draft)
+        assertEquals(1, logCalls)
+    }
+
+    @Test fun previousReportModeFailsHonestlyWhenNoPresentReportExists() = runBlocking {
+        val session = session()
+        TimeSettingsStore(context).save(ScheduleSettings(escalationSource = ScheduleSettings.ContentSource.PREVIOUS_REPORT))
+        val emptyHistoryService = PreparedReportService(
+            context,
+            {
+                MonevApiClient(context, session) { _, path, _ ->
+                    when {
+                        path == "/users/me" -> ApiResponse(200, JSONObject().put("data", JSONObject()
+                            .put("id", participant).put("internship_start_date", "2026-11-01")
+                            .put("off_days", JSONArray().put("SATURDAY").put("SUNDAY"))).toString())
+                        path.startsWith("/attendances?") -> ApiResponse(200, JSONObject()
+                            .put("data", JSONArray()).put("page", 1).put("page_size", 100).toString())
+                        else -> error("Unexpected API path: $path")
+                    }
+                }
+            },
+            { date },
+            { null },
+        )
+
+        val result = emptyHistoryService.prepare()
+        assertTrue(result.outcome() is GenerationOutcome.Failed)
+        assertTrue(result.issues.single().contains("Belum ada laporan Hadir"))
+    }
+
+    @Test fun switchingBetweenPreviousReportAndTemplateInvalidatesCache() = runBlocking {
+        val session = session()
+        TimeSettingsStore(context).save(ScheduleSettings(escalationSource = ScheduleSettings.ContentSource.PREVIOUS_REPORT))
+        val previous = service(session).prepare()
+        assertEquals(GenerationTier.PREVIOUS_REPORT, (previous.outcome() as GenerationOutcome.Generated).tier)
+
+        val templateLesson = lesson.replace("Memahami", "Mempelajari")
+        store.saveTemplate(ReportTemplate(activity, templateLesson, obstacle))
+        TimeSettingsStore(context).save(ScheduleSettings(escalationSource = ScheduleSettings.ContentSource.TEMPLATE))
+        val templated = service(session).prepare()
+        val outcome = templated.outcome() as GenerationOutcome.Generated
+        assertEquals(GenerationTier.TEMPLATE, outcome.tier)
+        assertEquals(templateLesson, outcome.draft.pelajaran)
+    }
 }

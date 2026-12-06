@@ -19,13 +19,23 @@ class EscalationReceiver : BroadcastReceiver() {
         id.ohmymonev.android.data.ActionLog.record(context, "alarm.received", "EscalationReceiver")
         val settings = TimeSettingsStore(context).settingsOnce()
         kotlin.coroutines.coroutineContext.ensureActive()
-        SessionRepository.get(context).awaitLoaded()
+        val repo = SessionRepository.get(context)
+        repo.awaitLoaded()
         kotlin.coroutines.coroutineContext.ensureActive()
         try {
-            if (!FeatureReadiness.read(context).ready) return
             val today = java.time.LocalDate.now(id.ohmymonev.core.schedule.ScheduleCalculator.asiaJakarta)
-            if (!WorkDaysStore(context).isWorkday(today)) return
-            if (!settings.masterEnabled || !settings.escalationEnabled || today.dayOfWeek !in settings.escalationDays) return
+            val shouldEscalate = settings.masterEnabled && settings.escalationEnabled &&
+                today.dayOfWeek in settings.escalationDays && WorkDaysStore(context).isWorkday(today)
+            if (!shouldEscalate) return
+            val session = repo.state.value
+            if (!session.hasToken && !session.signedOut && session.record?.active == true) {
+                kotlinx.coroutines.withTimeoutOrNull(25_000) { id.ohmymonev.android.engine.SessionProbe(context).check() }
+            }
+            val updated = repo.state.value
+            if (!updated.usable && !updated.signedOut && updated.record?.active == false) {
+                NotificationFactory.notifySessionExpired(context)
+            }
+            if (!FeatureReadiness.read(context).ready) return
             kotlin.coroutines.coroutineContext.ensureActive()
             AutoFillService.start(context)
         } finally {

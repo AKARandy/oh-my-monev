@@ -2,28 +2,41 @@ package id.ohmymonev.android
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import androidx.activity.compose.setContent
+import id.ohmymonev.android.schedule.NotificationFactory
 import id.ohmymonev.android.ui.AppRoot
+import id.ohmymonev.android.ui.TAB_SESSION
 
 /** Host layar utama; seluruh UI ada di package ui (tab Beranda/Jadwal/Log). */
 class MainActivity : ComponentActivity() {
+    private var requestedTab by mutableStateOf<Int?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         (application as? OhMyMonevApp)?.ensureAutomationStarted(fromMainActivity = true)
         openReminderSite(intent)
-        setContent { AppRoot() }
+        handleTabIntent(intent)
+        setContent {
+            AppRoot(
+                requestedTab = requestedTab,
+                onConsumeRequestedTab = { requestedTab = null },
+            )
+        }
     }
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
+        if (BuildConfig.DEBUG && event.actionMasked == android.view.MotionEvent.ACTION_UP) {
             id.ohmymonev.android.data.ActionLog.record(this, "ui.touch")
         }
         return super.dispatchTouchEvent(event)
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (event.action == android.view.KeyEvent.ACTION_UP) {
+        if (BuildConfig.DEBUG && event.action == android.view.KeyEvent.ACTION_UP) {
             id.ohmymonev.android.data.ActionLog.record(this, "ui.key")
         }
         return super.dispatchKeyEvent(event)
@@ -51,6 +64,14 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         openReminderSite(intent)
+        handleTabIntent(intent)
+    }
+
+    private fun handleTabIntent(intent: android.content.Intent) {
+        if (intent.getStringExtra(NotificationFactory.EXTRA_OPEN_TAB) == NotificationFactory.TAB_SESSION_EXTRA) {
+            intent.removeExtra(NotificationFactory.EXTRA_OPEN_TAB)
+            requestedTab = TAB_SESSION
+        }
     }
 
     private fun openReminderSite(intent: android.content.Intent) {

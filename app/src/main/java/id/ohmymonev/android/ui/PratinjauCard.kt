@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.ohmymonev.android.engine.PreparedReport
+import id.ohmymonev.android.engine.PreparedReportService
 import id.ohmymonev.core.model.ReportDraft
 
 @Composable
@@ -110,7 +111,9 @@ internal fun PratinjauCard(
                     )
                 }
                 else -> {
+                    val isPreviousReport = prepared.templateKey == PreparedReportService.PREVIOUS_REPORT_KEY
                     val subtitle = when {
+                        source != null && isPreviousReport -> "Menyalin laporan ${source.label()}"
                         source != null && prepared.issues.isEmpty() -> "Disusun AI dari laporan ${source.label()}"
                         source != null -> "Dari laporan ${source.label()}"
                         else -> "Pakai template yang tersimpan"
@@ -153,6 +156,7 @@ internal fun PreviewPage(prepared: PreparedReport, onBack: () -> Unit) {
     val scroll = rememberScrollState()
     val source = prepared.sourceReport
     val isTemplate = prepared.templateKey?.startsWith("TEMPLATE:") == true
+    val isPreviousReport = prepared.templateKey == PreparedReportService.PREVIOUS_REPORT_KEY
     Surface(Modifier.fillMaxSize().testTag("preview-page"), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
@@ -166,6 +170,7 @@ internal fun PreviewPage(prepared: PreparedReport, onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Text(
                     when {
+                        source != null && isPreviousReport -> "Menyalin laporan ${source.label()}"
                         source != null -> "Dari laporan ${source.label()}"
                         else -> "Template Anda"
                     },
@@ -175,7 +180,7 @@ internal fun PreviewPage(prepared: PreparedReport, onBack: () -> Unit) {
                     Surface(color = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer, shape = RoundedCornerShape(12.dp)) {
                         Column(Modifier.padding(12.dp)) {
-                            Text(if (isTemplate) "Draf belum siap" else "Hasil AI belum siap", fontSize = 18.sp)
+                            Text(if (isTemplate || isPreviousReport) "Draf belum siap" else "Hasil AI belum siap", fontSize = 18.sp)
                             TextButton(
                                 onClick = loggedClick("PratinjauCard:122") { showCause = true },
                                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
@@ -183,7 +188,7 @@ internal fun PreviewPage(prepared: PreparedReport, onBack: () -> Unit) {
                         }
                     }
                 }
-                if (prepared.draft != null && prepared.issues.isEmpty() && source != null) {
+                if (prepared.draft != null && prepared.issues.isEmpty() && source != null && !isPreviousReport) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = !showDraft, onClick = loggedClick("PratinjauCard:128") { showDraft = false }, label = { Text("Sumber", fontSize = 18.sp) })
                         FilterChip(selected = showDraft, onClick = loggedClick("PratinjauCard:129") { showDraft = true }, label = { Text("Hasil AI", fontSize = 18.sp) })

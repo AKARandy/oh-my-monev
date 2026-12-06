@@ -20,17 +20,21 @@ class DiagnosticsActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var status: TextView
     private lateinit var export: Button
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        val padding = (24 * resources.displayMetrics.density).toInt()
+        val density = resources.displayMetrics.density
+        val padding = (24 * density).toInt()
+        val buttonTopMargin = (16 * density).toInt()
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            fitsSystemWindows = true
             setPadding(padding, padding, padding, padding)
             setBackgroundColor(android.graphics.Color.rgb(247, 248, 250))
         }
         layout.addView(TextView(this).apply { text = "Diagnostik"; textSize = 28f; setTextColor(android.graphics.Color.BLACK) })
-        layout.addView(TextView(this).apply { text = "Simpan bukti masalah tanpa membuka fitur otomatis."; textSize = 17f; setPadding(0, padding, 0, padding) })
-        status = TextView(this).apply { text = "Data aplikasi tetap tersimpan."; textSize = 16f }
+        layout.addView(TextView(this).apply { text = "Simpan log aplikasi tanpa membuka aplikasi"; textSize = 17f; setPadding(0, padding, 0, padding) })
+        status = TextView(this).apply { text = "Data aplikasi tetap tersimpan"; textSize = 16f }
         layout.addView(status)
         export = Button(this).apply {
             text = "Ekspor diagnostik"
@@ -39,7 +43,13 @@ class DiagnosticsActivity : Activity() {
                     .setType("application/zip").putExtra(Intent.EXTRA_TITLE, "oh-my-monev-diagnostics-${java.time.LocalDate.now()}.zip"), 1)
             }
         }
-        layout.addView(export)
+        val exportParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply {
+            topMargin = buttonTopMargin
+        }
+        layout.addView(export, exportParams)
         setContentView(layout)
     }
 
@@ -73,8 +83,8 @@ class DiagnosticsActivity : Activity() {
                         if (exits.isEmpty()) entry("exit-info.txt", "Riwayat penghentian proses tidak tersedia.")
                     } else entry("exit-info.txt", "Riwayat sistem memerlukan Android 11 atau lebih baru.")
                 }
-                "Diagnostik tersimpan. Kirim berkas ZIP untuk diperiksa."
-            } catch (_: Exception) { "Diagnostik tidak dapat disimpan. Coba lagi." }
+                "Diagnostik tersimpan. Kirim berkas ZIP untuk diperiksa"
+            } catch (_: Exception) { "Diagnostik tidak dapat disimpan. Coba lagi" }
             runOnUiThread { if (!isDestroyed) { status.text = message; export.isEnabled = true } }
         }
     }

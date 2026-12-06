@@ -17,6 +17,9 @@ enum class GenerationTier {
     /** Directly from a user-authored template with placeholder substitution. */
     TEMPLATE,
 
+    /** Verbatim copy of the previous working day's submitted report. */
+    PREVIOUS_REPORT,
+
     /** Rule-based continuation of the previous working day's report. */
     CONTINUATION_RULES,
 

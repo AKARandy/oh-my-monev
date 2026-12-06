@@ -173,6 +173,7 @@ internal class ReminderController(private val context: Context) {
                 continue
             }
             if (!sessions.state.value.hasToken) {
+                if (!sessions.state.value.signedOut) NotificationFactory.notifySessionExpired(context)
                 warn(key, "no_session", "Sesi berakhir. Login kembali.")
                 continue
             }
@@ -182,6 +183,9 @@ internal class ReminderController(private val context: Context) {
                 throw e
             } catch (_: Exception) {
                 null
+            }
+            if (result?.sessionActive == false && !sessions.state.value.signedOut) {
+                NotificationFactory.notifySessionExpired(context)
             }
             if (!enabled || !FeatureReadiness.read(context).ready || this.due(key) != due ||
                 !TimeSettingsStore(context).settingsOnce().let { it.masterEnabled && it.reminderEnabled }

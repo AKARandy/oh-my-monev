@@ -5,6 +5,7 @@ package id.ohmymonev.android.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -194,7 +196,7 @@ fun ScheduleTab(modifier: Modifier = Modifier, onOpenSession: () -> Unit = {}) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Otomatis", style = MaterialTheme.typography.headlineMedium)
+            Text("Automasi", style = MaterialTheme.typography.headlineMedium)
             Text(
                 "Mengikuti hari kerja profil Monev (WIB)",
                 style = MaterialTheme.typography.bodyMedium,
@@ -320,6 +322,7 @@ fun ScheduleTab(modifier: Modifier = Modifier, onOpenSession: () -> Unit = {}) {
             title = "Pengisian darurat",
             modeBadge = when (current.escalationSource) {
                 ScheduleSettings.ContentSource.TEMPLATE -> "Mode: Template"
+                ScheduleSettings.ContentSource.PREVIOUS_REPORT -> "Mode: Laporan sebelumnya"
                 ScheduleSettings.ContentSource.AUTOMATIC -> "Mode: AI"
             },
             time = current.escalationTime,
@@ -331,6 +334,8 @@ fun ScheduleTab(modifier: Modifier = Modifier, onOpenSession: () -> Unit = {}) {
             detail = when (current.escalationSource) {
                 ScheduleSettings.ContentSource.TEMPLATE ->
                     "Terpicu pada jam terjadwal bila belum terkirim. Mengirim isi tetap dari Template laporan Anda"
+                ScheduleSettings.ContentSource.PREVIOUS_REPORT ->
+                    "Terpicu pada jam terjadwal bila belum terkirim. Mengirim ulang laporan hari kerja sebelumnya persis sama"
                 ScheduleSettings.ContentSource.AUTOMATIC ->
                     "Terpicu pada jam terjadwal bila belum terkirim. Isian melanjutkan laporan hari kerja sebelumnya (eksperimental)"
             },
@@ -654,6 +659,10 @@ internal fun AlarmEditor(
                         selected = source == ScheduleSettings.ContentSource.TEMPLATE,
                     ) { source = ScheduleSettings.ContentSource.TEMPLATE }
                     SourceOption(
+                        "Laporan hari kerja sebelumnya",
+                        selected = source == ScheduleSettings.ContentSource.PREVIOUS_REPORT,
+                    ) { source = ScheduleSettings.ContentSource.PREVIOUS_REPORT }
+                    SourceOption(
                         "AI (eksperimental)",
                         selected = source == ScheduleSettings.ContentSource.AUTOMATIC,
                     ) { source = ScheduleSettings.ContentSource.AUTOMATIC }
@@ -661,12 +670,14 @@ internal fun AlarmEditor(
                         when (source) {
                             ScheduleSettings.ContentSource.TEMPLATE ->
                                 "Mengisi dan mengirim teks tetap yang sudah Anda tulis sendiri di Template laporan. Paling aman karena Anda yang buat dan atur sendiri"
+                            ScheduleSettings.ContentSource.PREVIOUS_REPORT ->
+                                "Memakai laporan hari kerja sebelumnya sama persis"
                             ScheduleSettings.ContentSource.AUTOMATIC ->
                                 "Menulis ulang laporan hari kerja sebelumnya dengan kalimat berbeda. Berisiko"
                         },
                         fontSize = 18.sp,
                         lineHeight = 26.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (templateBlocked) {
                         Text(
@@ -897,57 +908,69 @@ private fun AlarmCard(
                 )
                 Switch(checked = enabled, onCheckedChange = onToggle, enabled = controlsEnabled, modifier = Modifier.testTag("alarm-toggle-$title"))
             }
-            modeBadge?.let { badge ->
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.testTag("alarm-mode-badge-$title"),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(
+                        enabled = controlsEnabled,
+                        onClick = loggedClick("ScheduleTab:alarmArea", onOpen),
+                    )
+                    .testTag("alarm-schedule-area-$title"),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                modeBadge?.let { badge ->
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.testTag("alarm-mode-badge-$title"),
+                    ) {
+                        Text(
+                            badge,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+                androidx.compose.foundation.layout.FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        badge,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        time.format(HHMM),
+                        fontSize = 48.sp,
+                        lineHeight = 56.sp,
+                        maxLines = 1,
+                        fontWeight = FontWeight.Medium,
+                        color = textColor,
                     )
+                    TextButton(onClick = loggedClick("ScheduleTab:755", onOpen), enabled = controlsEnabled,
+                        colors = ButtonDefaults.textButtonColors(disabledContentColor = textColor),
+                        modifier = Modifier.align(Alignment.CenterVertically).testTag("alarm-edit-$title")) {
+                        Text("Atur fitur", fontSize = 16.sp)
+                    }
                 }
-            }
-            androidx.compose.foundation.layout.FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
                 Text(
-                    time.format(HHMM),
-                    fontSize = 48.sp,
-                    lineHeight = 56.sp,
-                    maxLines = 1,
-                    fontWeight = FontWeight.Medium,
-                    color = textColor,
-                )
-                TextButton(onClick = loggedClick("ScheduleTab:755", onOpen), enabled = controlsEnabled,
-                    colors = ButtonDefaults.textButtonColors(disabledContentColor = textColor),
-                    modifier = Modifier.align(Alignment.CenterVertically).testTag("alarm-edit-$title")) {
-                    Text("Atur fitur", fontSize = 16.sp)
-                }
-            }
-            Text(
-                if (days.isEmpty()) "Tidak ada hari kerja terpilih" else if (days.size == DayOfWeek.entries.size) "Setiap hari" else days.sortedBy { it.value }.joinToString(", ") { DAY_SHORT.getValue(it) },
-                style = MaterialTheme.typography.bodyMedium,
-                color = textColor,
-                fontWeight = FontWeight.Medium,
-            )
-            val inactiveNote = when {
-                effective -> null
-                paused -> "Jadwal dijeda"
-                enabled -> "Semua fitur nonaktif"
-                else -> null
-            }
-            if (inactiveNote != null) {
-                Text(
-                    inactiveNote,
+                    if (days.isEmpty()) "Tidak ada hari kerja terpilih" else if (days.size == DayOfWeek.entries.size) "Setiap hari" else days.sortedBy { it.value }.joinToString(", ") { DAY_SHORT.getValue(it) },
                     style = MaterialTheme.typography.bodyMedium,
                     color = textColor,
+                    fontWeight = FontWeight.Medium,
                 )
+                val inactiveNote = when {
+                    effective -> null
+                    paused -> "Jadwal dijeda"
+                    enabled -> "Semua fitur nonaktif"
+                    else -> null
+                }
+                if (inactiveNote != null) {
+                    Text(
+                        inactiveNote,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = textColor,
+                    )
+                }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             detail.split('\n').forEach { instruction ->
@@ -1076,7 +1099,9 @@ internal fun EditorField(
     OutlinedTextField(
         value = value,
         onValueChange = {
-            id.ohmymonev.android.data.ActionLog.record(context, "ui.field.change", "$label chars=${it.length}")
+            if (id.ohmymonev.android.BuildConfig.DEBUG) {
+                id.ohmymonev.android.data.ActionLog.record(context, "ui.field.change", "$label chars=${it.length}")
+            }
             onChange(it)
         },
         label = { Text(label) },

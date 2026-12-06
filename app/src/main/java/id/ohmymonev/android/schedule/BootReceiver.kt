@@ -16,8 +16,10 @@ abstract class ArmAlarmsReceiver : BroadcastReceiver() {
         ReceiverWork.launch(this, onTimeout = recover, onFailure = recover) {
             val settings = TimeSettingsStore(context).settingsOnce()
             ensureActive()
-            id.ohmymonev.android.data.SessionRepository.get(context).awaitLoaded()
+            val repo = id.ohmymonev.android.data.SessionRepository.get(context)
+            repo.awaitLoaded()
             ensureActive()
+            SessionKeepAliveWork.sync(context, repo.state.value)
             val report = AlarmScheduler.armAll(context, settings)
             if (report.errors.isNotEmpty()) recover()
             if (settings.masterEnabled && settings.reminderEnabled && ReminderController.hasPending(context)) {

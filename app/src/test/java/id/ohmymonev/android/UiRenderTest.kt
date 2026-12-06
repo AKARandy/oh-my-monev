@@ -527,4 +527,67 @@ class UiRenderTest {
         }
     }
 
+    @Test @Config(qualifiers = "w411dp-h1400dp-xhdpi")
+    fun emergencyEditorPreviousReport() = capture(
+        "forge-emergency-editor-previous-report",
+        "Memakai laporan hari kerja sebelumnya sama persis",
+    ) {
+        AlarmEditor(
+            title = "Pengisian darurat",
+            initialTime = LocalTime.of(22, 30),
+            initialEnabled = true,
+            initialDays = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
+            initialSource = ScheduleSettings.ContentSource.PREVIOUS_REPORT,
+            templateReady = false,
+            autoReady = false,
+            onDismiss = {},
+            onSave = { _, _, _, _ -> },
+        )
+    }
+
+    @Test @Config(qualifiers = "w411dp-h2400dp-xhdpi")
+    fun schedulePreviousReport() = capture(
+        "forge-schedule-previous-report",
+        "Mode: Laporan sebelumnya",
+        source = ScheduleSettings.ContentSource.PREVIOUS_REPORT,
+    ) { ScheduleTab() }
+
+    private fun previousReportFixture(): id.ohmymonev.android.engine.PreparedReport {
+        val basePreview = preview()
+        val original = requireNotNull(basePreview.sourceReport)
+        return basePreview.copy(
+            source = "Hadir · ${original.label()}",
+            draft = id.ohmymonev.android.data.StoredDraft(
+                "2026-11-08",
+                original.aktivitas,
+                original.pelajaran,
+                original.kendala,
+            ),
+            templateKey = id.ohmymonev.android.engine.PreparedReportService.PREVIOUS_REPORT_KEY,
+            neural = false,
+        )
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1800dp-xhdpi")
+    fun previousReportPreviewCard() = capture(
+        "forge-preview-previous-report",
+        "Menyalin laporan",
+        captureTag = "automatic-preview",
+    ) {
+        PratinjauCard(previousReportFixture(), false, {})
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1800dp-xhdpi")
+    fun previousReportPreviewPage() {
+        capture(
+            "forge-preview-page-previous-report",
+            "Menyalin laporan",
+            captureTag = "preview-page",
+        ) {
+            id.ohmymonev.android.ui.PreviewPage(previousReportFixture(), {})
+        }
+        compose.onAllNodesWithText("Sumber").assertCountEquals(0)
+        compose.onAllNodesWithText("Hasil AI").assertCountEquals(0)
+    }
+
 }

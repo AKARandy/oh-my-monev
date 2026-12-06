@@ -17,14 +17,25 @@ class ReminderReceiver : BroadcastReceiver() {
         if (intent.action != ACTION_REMINDER) return
         val settings = TimeSettingsStore(context).settingsOnce()
         kotlin.coroutines.coroutineContext.ensureActive()
-        id.ohmymonev.android.data.SessionRepository.get(context).awaitLoaded()
+        val repo = id.ohmymonev.android.data.SessionRepository.get(context)
+        repo.awaitLoaded()
         kotlin.coroutines.coroutineContext.ensureActive()
         val date = intent.getStringExtra("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             ?: LocalDate.now(ScheduleCalculator.asiaJakarta)
         val calendar = WorkDaysStore(context)
-        if (FeatureReadiness.read(context).ready && settings.masterEnabled && settings.reminderEnabled &&
+        val shouldCheckReminder = settings.masterEnabled && settings.reminderEnabled &&
             date.dayOfWeek in settings.reminderDays && calendar.isWorkday(date)
-        ) {
+        if (shouldCheckReminder) {
+            val session = repo.state.value
+            if (!session.hasToken && !session.signedOut && session.record?.active == true) {
+                kotlinx.coroutines.withTimeoutOrNull(25_000) { id.ohmymonev.android.engine.SessionProbe(context).check() }
+            }
+            val updated = repo.state.value
+            if (!updated.usable && !updated.signedOut && updated.record?.active == false) {
+                NotificationFactory.notifySessionExpired(context)
+            }
+        }
+        if (FeatureReadiness.read(context).ready && shouldCheckReminder) {
             ReminderController.enqueue(context, calendar.lastAccount(), date)
             kotlin.coroutines.coroutineContext.ensureActive()
             GuardService.tryEnsure(context)

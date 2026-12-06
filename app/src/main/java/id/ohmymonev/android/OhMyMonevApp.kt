@@ -9,11 +9,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
 import id.ohmymonev.android.data.SessionRepository
 import id.ohmymonev.android.schedule.FeatureReadiness
+import id.ohmymonev.android.schedule.NotificationFactory
+import id.ohmymonev.android.schedule.SessionKeepAliveWork
 
 /** Registers the WebView engine as the autofill delegate, re-arms alarms, and starts the guard service. */
 class OhMyMonevApp : Application() {
@@ -35,13 +35,28 @@ class OhMyMonevApp : Application() {
             id.ohmymonev.android.data.ActionLog.record(this, "process.start")
             AutoFillDelegateProvider.delegate = EngineAutoFillDelegate(applicationContext)
             CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+                var lastUsable: Boolean? = null
+                var lastShouldSchedule: Boolean? = null
+                var hadSession = false
                 SessionRepository.get(applicationContext).state
                     .filter { !it.initializing }
-                    .map { it.usable }
-                    .distinctUntilChanged()
-                    .collect {
-                        id.ohmymonev.android.data.ActionLog.record(applicationContext, "session.readiness", "usable=$it")
-                        FeatureReadiness.rearm(applicationContext)
+                    .collect { snapshot ->
+                        if (snapshot.usable) {
+                            NotificationFactory.cancelSessionExpired(applicationContext)
+                        } else if (hadSession && !snapshot.hasToken && !snapshot.signedOut && snapshot.record?.active == false) {
+                            NotificationFactory.notifySessionExpired(applicationContext)
+                        }
+                        hadSession = snapshot.usable || snapshot.hasToken
+                        val schedule = SessionKeepAliveWork.shouldSchedule(snapshot)
+                        if (schedule != lastShouldSchedule) {
+                            lastShouldSchedule = schedule
+                            SessionKeepAliveWork.sync(applicationContext, snapshot)
+                        }
+                        if (snapshot.usable != lastUsable) {
+                            lastUsable = snapshot.usable
+                            id.ohmymonev.android.data.ActionLog.record(applicationContext, "session.readiness", "usable=${snapshot.usable}")
+                            FeatureReadiness.rearm(applicationContext)
+                        }
                     }
             }
             automationStarted = true

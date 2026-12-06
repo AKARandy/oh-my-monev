@@ -6,9 +6,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.webkit.GeolocationPermissions
 import android.webkit.WebChromeClient
+import android.webkit.WebViewClient
 import androidx.core.content.ContextCompat
 import android.webkit.WebView
 import id.ohmymonev.core.siteprofile.DEFAULT_SITE_PROFILE
+import java.util.Locale
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -27,6 +29,72 @@ internal object SessionWebView {
     fun trusted(url: String?): Boolean {
         val uri = url?.let { Uri.parse(it) } ?: return false
         return uri.scheme == "https" && uri.host == Uri.parse(origin).host && uri.port in listOf(-1, 443)
+    }
+
+    internal fun isKemnakerHost(host: String?): Boolean {
+        val normalized = host?.lowercase(Locale.ROOT) ?: return false
+        return normalized == "kemnaker.go.id" || normalized.endsWith(".kemnaker.go.id")
+    }
+
+    internal fun upgradeKemnakerHttp(uri: Uri?): String? {
+        if (uri == null || !uri.scheme.equals("http", ignoreCase = true) || !isKemnakerHost(uri.host)) return null
+        val builder = uri.buildUpon().scheme("https")
+        if (uri.port == 80) builder.encodedAuthority(uri.host)
+        return builder.build().toString()
+    }
+
+    internal fun isSsoLogout(uri: Uri?): Boolean =
+        uri?.scheme.equals("https", ignoreCase = true) &&
+            uri?.host.equals("account.kemnaker.go.id", ignoreCase = true) &&
+            uri?.port in listOf(-1, 443) &&
+            uri?.path == "/auth/logout"
+
+    internal fun isSsoHost(uri: Uri?): Boolean =
+        uri?.scheme?.lowercase(Locale.ROOT) in setOf("http", "https") &&
+            uri?.host.equals("account.kemnaker.go.id", ignoreCase = true) &&
+            !isSsoLogout(uri)
+
+    internal fun isSsoLoginForm(uri: Uri?): Boolean =
+        isSsoHost(uri) && uri?.path == "/auth/login"
+
+    internal fun isLoginCallback(uri: Uri?): Boolean {
+        if (uri == null || !uri.scheme.equals("https", ignoreCase = true) || uri.port !in listOf(-1, 443)) return false
+        val path = uri.path.orEmpty()
+        return (trusted(uri.toString()) && (path == "/sso/callback" || path == "/authenticate/login/callback")) ||
+            (uri.host.equals("monev-api.maganghub.kemnaker.go.id", ignoreCase = true) && path == "/api/v1/auth/login/callback")
+    }
+
+    internal fun isDashboardUrl(uri: Uri?): Boolean {
+        if (uri == null || !trusted(uri.toString())) return false
+        val path = uri.path.orEmpty()
+        return path == "/dashboard" || path.startsWith("/dashboard/")
+    }
+
+    internal fun isRecoverableLoginError(uri: Uri?): Boolean =
+        uri != null &&
+            trusted(uri.toString()) &&
+            uri.path == "/login-error" &&
+            uri.getQueryParameter("reason") != "sso_rejected"
+
+    internal fun isUnsupportedMainFrameScheme(uri: Uri?): Boolean {
+        val scheme = uri?.scheme?.lowercase(Locale.ROOT) ?: return false
+        return scheme !in setOf("http", "https", "about", "data")
+    }
+
+    internal fun shouldRecoverAfterLoginError(
+        errorCode: Int,
+        requestUri: Uri?,
+        sawSsoLogin: Boolean,
+        alreadyAttempted: Boolean,
+    ): Boolean {
+        if (alreadyAttempted || errorCode == WebViewClient.ERROR_HOST_LOOKUP) return false
+        return sawSsoLogin || isLoginCallback(requestUri) || upgradeKemnakerHttp(requestUri) != null
+    }
+
+    internal fun shouldReloadCurrentPage(url: String?, hasPageError: Boolean): Boolean {
+        if (hasPageError || url.isNullOrBlank() || !trusted(url)) return false
+        val path = Uri.parse(url).path.orEmpty()
+        return path != "/sso/callback" && path != "/authenticate/login/callback" && path != "/login-error"
     }
 
     fun locationClient(context: Context) = object : WebChromeClient() {

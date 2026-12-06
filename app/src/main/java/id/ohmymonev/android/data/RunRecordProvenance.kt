@@ -6,6 +6,7 @@ internal fun RunRecord.provenanceSummary(separator: String = " · "): String = l
     when (contentSource) {
         "AUTHORED" -> "Draf Anda"
         "TEMPLATE" -> "Templat Anda"
+        "PREVIOUS_REPORT" -> "Laporan sebelumnya"
         "RULES" -> "Lanjutan aturan"
         "MODEL" -> "Parafrasa AI"
         else -> "Sumber tidak diketahui"
@@ -32,6 +33,7 @@ internal fun RunRecord.provenanceDetails(): List<Pair<String, String>> = buildLi
     contentSource?.let { value -> add("Sumber isi" to when (value) {
         "AUTHORED" -> "Tulisan Anda"
         "TEMPLATE" -> "Templat"
+        "PREVIOUS_REPORT" -> "Laporan sebelumnya"
         "RULES" -> "Aturan"
         "MODEL" -> "AI"
         else -> value

@@ -3,6 +3,8 @@ package id.ohmymonev.android.engine
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.net.Uri
+import android.webkit.WebViewClient
 import androidx.test.core.app.ApplicationProvider
 import id.ohmymonev.android.data.AppStore
 import id.ohmymonev.android.data.SessionRecord
@@ -314,6 +316,134 @@ class SessionAuthenticationTest {
         store.saveTemplate(id.ohmymonev.android.data.ReportTemplate("A".repeat(100), "B".repeat(100), "C".repeat(100)))
         assertNotNull(store.template())
         assertFalse(File(directory, "report-template.json.tmp").exists())
+    }
+
+    @Test fun httpKemnakerUrlsUpgradeToHttpsWithoutAffectingOtherHosts() {
+        assertEquals(
+            "https://account.kemnaker.go.id/auth?state=1",
+            SessionWebView.upgradeKemnakerHttp(Uri.parse("http://account.kemnaker.go.id/auth?state=1")),
+        )
+        assertEquals(
+            "https://monev.maganghub.kemnaker.go.id/sso/callback?code=c&state=s",
+            SessionWebView.upgradeKemnakerHttp(Uri.parse("http://monev.maganghub.kemnaker.go.id:80/sso/callback?code=c&state=s")),
+        )
+        assertEquals(
+            "https://kemnaker.go.id/",
+            SessionWebView.upgradeKemnakerHttp(Uri.parse("http://kemnaker.go.id/")),
+        )
+        assertNull(SessionWebView.upgradeKemnakerHttp(Uri.parse("https://account.kemnaker.go.id/auth")))
+        assertNull(SessionWebView.upgradeKemnakerHttp(Uri.parse("http://evil-kemnaker.go.id/")))
+        assertNull(SessionWebView.upgradeKemnakerHttp(Uri.parse("http://example.com/")))
+    }
+
+    @Test fun loginCallbackAndRecoverableLoginErrorMatchLiveMonevRoutes() {
+        assertTrue(SessionWebView.isLoginCallback(Uri.parse("https://monev.maganghub.kemnaker.go.id/sso/callback?code=a&state=b")))
+        assertTrue(SessionWebView.isLoginCallback(Uri.parse("https://monev.maganghub.kemnaker.go.id/authenticate/login/callback")))
+        assertTrue(SessionWebView.isLoginCallback(Uri.parse("https://monev-api.maganghub.kemnaker.go.id/api/v1/auth/login/callback")))
+        assertFalse(SessionWebView.isLoginCallback(Uri.parse("http://monev.maganghub.kemnaker.go.id/sso/callback?code=a&state=b")))
+        assertFalse(SessionWebView.isLoginCallback(Uri.parse("https://example.com/sso/callback")))
+        assertFalse(SessionWebView.isLoginCallback(Uri.parse("https://monev.maganghub.kemnaker.go.id/dashboard")))
+
+        assertTrue(SessionWebView.isRecoverableLoginError(Uri.parse("https://monev.maganghub.kemnaker.go.id/login-error")))
+        assertTrue(SessionWebView.isRecoverableLoginError(Uri.parse("https://monev.maganghub.kemnaker.go.id/login-error?reason=callback_failed")))
+        assertFalse(SessionWebView.isRecoverableLoginError(Uri.parse("https://monev.maganghub.kemnaker.go.id/login-error?reason=sso_rejected")))
+        assertFalse(SessionWebView.isRecoverableLoginError(Uri.parse("https://example.com/login-error")))
+
+        assertTrue(SessionWebView.isUnsupportedMainFrameScheme(Uri.parse("intent://auth#Intent;end")))
+        assertTrue(SessionWebView.isUnsupportedMainFrameScheme(Uri.parse("siapkerja://callback")))
+        assertFalse(SessionWebView.isUnsupportedMainFrameScheme(Uri.parse("http://monev.maganghub.kemnaker.go.id")))
+        assertFalse(SessionWebView.isUnsupportedMainFrameScheme(Uri.parse("https://monev.maganghub.kemnaker.go.id")))
+        assertFalse(SessionWebView.isUnsupportedMainFrameScheme(Uri.parse("about:blank")))
+        assertFalse(SessionWebView.isUnsupportedMainFrameScheme(Uri.parse("data:text/html,ok")))
+    }
+
+    @Test fun postLoginErrorRecoveryRunsOnceAndNeverMasksOfflineOrLoops() {
+        val monevDashboard = Uri.parse("https://monev.maganghub.kemnaker.go.id/dashboard/evaluasi")
+        for (errorCode in listOf(
+            WebViewClient.ERROR_UNKNOWN,
+            WebViewClient.ERROR_CONNECT,
+            WebViewClient.ERROR_UNSUPPORTED_SCHEME,
+            WebViewClient.ERROR_REDIRECT_LOOP,
+        )) {
+            assertTrue(SessionWebView.shouldRecoverAfterLoginError(errorCode, monevDashboard, sawSsoLogin = true, alreadyAttempted = false))
+            assertFalse(SessionWebView.shouldRecoverAfterLoginError(errorCode, monevDashboard, sawSsoLogin = true, alreadyAttempted = true))
+        }
+        assertFalse(
+            SessionWebView.shouldRecoverAfterLoginError(
+                WebViewClient.ERROR_HOST_LOOKUP,
+                monevDashboard,
+                sawSsoLogin = true,
+                alreadyAttempted = false,
+            ),
+        )
+        assertFalse(
+            SessionWebView.shouldRecoverAfterLoginError(
+                WebViewClient.ERROR_CONNECT,
+                monevDashboard,
+                sawSsoLogin = false,
+                alreadyAttempted = false,
+            ),
+        )
+        assertTrue(
+            SessionWebView.shouldRecoverAfterLoginError(
+                WebViewClient.ERROR_CONNECT,
+                Uri.parse("https://monev.maganghub.kemnaker.go.id/sso/callback?code=1&state=2"),
+                sawSsoLogin = false,
+                alreadyAttempted = false,
+            ),
+        )
+        assertTrue(
+            SessionWebView.shouldRecoverAfterLoginError(
+                WebViewClient.ERROR_UNSUPPORTED_SCHEME,
+                Uri.parse("http://account.kemnaker.go.id/auth"),
+                sawSsoLogin = false,
+                alreadyAttempted = false,
+            ),
+        )
+    }
+
+    @Test fun reloadDecisionReturnsToMonevFromErrorOrCallbackPages() {
+        assertTrue(
+            SessionWebView.shouldReloadCurrentPage(
+                "https://monev.maganghub.kemnaker.go.id/dashboard/riwayat",
+                hasPageError = false,
+            ),
+        )
+        assertFalse(
+            SessionWebView.shouldReloadCurrentPage(
+                "https://monev.maganghub.kemnaker.go.id/dashboard/riwayat",
+                hasPageError = true,
+            ),
+        )
+        for (url in listOf(
+            null,
+            "chrome-error://chromewebdata/",
+            "https://account.kemnaker.go.id/auth/login",
+            "https://monev.maganghub.kemnaker.go.id/sso/callback?code=1",
+            "https://monev.maganghub.kemnaker.go.id/login-error",
+        )) {
+            assertFalse("Should reopen Monev instead of reloading $url", SessionWebView.shouldReloadCurrentPage(url, hasPageError = false))
+        }
+    }
+
+    @Test fun refreshTransportHtmlCoordinatesWithSpaLockWhileNormalReadsStayMinimal() {
+        val refreshHtml = MonevApiTransport.buildFetchHtml("POST", "/auth/refresh", null)
+        assertTrue(refreshHtml.contains("monev-auth-refresh-lock"))
+        assertTrue(refreshHtml.contains("monev-auth"))
+
+        val normalHtml = MonevApiTransport.buildFetchHtml("GET", "/users/me", "tok")
+        assertFalse(normalHtml.contains("monev-auth-refresh-lock"))
+        assertTrue(normalHtml.contains("Bearer tok"))
+        assertTrue(normalHtml.contains("users") && normalHtml.contains("me"))
+    }
+
+    @Test fun unreadableKeystoreKeyReturnsNullWithoutThrowingOrWipingStoredCiphertext() {
+        vault.save("synthetic-token-a")
+        val brokenVault = SessionTokenStore(context) {
+            throw java.security.InvalidKeyException("keystore unavailable")
+        }
+        assertNull(brokenVault.read())
+        assertEquals("synthetic-token-a", vault.read())
     }
 
 }

@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Oh My Monev</string>
+    <string name="diagnostics_label">Diagnostik</string>
+    <string name="diagnostics_export_label">Ekspor diagnostik</string>
 </resources>
