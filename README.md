@@ -14,9 +14,9 @@
   </a>
 </p>
 
-<p>
+<!-- <p>
   <a href="https://github.com/AKARandy/oh-my-monev/releases/tag/dev">Dev build</a> (untuk debugging)
-</p>
+</p> -->
 
 <p>
   <a href="#tampilan">Tampilan</a> |
