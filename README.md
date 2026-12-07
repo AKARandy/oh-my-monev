@@ -1,107 +1,108 @@
-# oh my monev
+<div align="center">
 
-[![Build](https://github.com/AKARandy/oh-my-monev/actions/workflows/build.yml/badge.svg)](https://github.com/AKARandy/oh-my-monev/actions/workflows/build.yml)
-[![Release](https://img.shields.io/github/v/release/AKARandy/oh-my-monev?label=release)](https://github.com/AKARandy/oh-my-monev/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/AKARandy/oh-my-monev/total)](https://github.com/AKARandy/oh-my-monev/releases)
-[![Android](https://img.shields.io/badge/Android-8.0%2B%20(ARM64)-3DDC84?logo=android&logoColor=white)](https://github.com/AKARandy/oh-my-monev/releases/latest)
-[![License](https://img.shields.io/github/license/AKARandy/oh-my-monev)](LICENSE)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg" />
+  <img src="assets/banner-light.svg" alt="oh my monev" width="500" />
+</picture>
 
-oh my monev adalah aplikasi Android. Aplikasi ini membantu peserta MagangHub (Kemnaker, Indonesia)
-mencatat kehadiran harian di https://monev.maganghub.kemnaker.go.id.
+<h3>Pengingat dan pengisian darurat laporan harian MagangHub</h3>
 
-English version: [README.en.md](README.en.md).
+<p>
+  <a href="https://github.com/AKARandy/oh-my-monev/releases/latest">
+    <img src="https://img.shields.io/badge/Download_APK-Rilis_Terbaru-0A6BFF?style=for-the-badge&logo=android&logoColor=white" alt="Download APK Rilis Terbaru" />
+  </a>
+</p>
 
-[Download disini](https://github.com/AKARandy/oh-my-monev/releases/latest) (Untuk user)
+<p>
+  <a href="https://github.com/AKARandy/oh-my-monev/releases/tag/dev">Dev build</a> (untuk debugging)
+</p>
 
-[Download dev build](https://github.com/AKARandy/oh-my-monev/releases/tag/dev) (Untuk developer/contributor jika ingin debugging).
+<p>
+  <a href="#tampilan">Tampilan</a> |
+  <a href="#mode-pengisian-darurat">Mode pengisian</a> |
+  <a href="#kendali-dan-keamanan">Keamanan</a> |
+  <a href="#build">Build</a> |
+  <a href="README.en.md">English</a>
+</p>
 
-MagangHub memberi uang kepada peserta magang. Tetapi peserta wajib mencatat kehadiran setiap hari.
-Jika peserta tidak mengirim catatan sebelum pukul 23.59 WIB, peserta kehilangan uang untuk hari itu.
+<p>
+  <a href="https://github.com/AKARandy/oh-my-monev/releases/latest"><img src="https://img.shields.io/github/v/release/AKARandy/oh-my-monev?style=flat-square&label=release&color=0A6BFF" alt="Release" /></a>
+  <a href="https://github.com/AKARandy/oh-my-monev/releases"><img src="https://img.shields.io/github/downloads/AKARandy/oh-my-monev/total?style=flat-square&color=1B5E20" alt="Downloads" /></a>
+  <a href="https://github.com/AKARandy/oh-my-monev/releases/latest"><img src="https://img.shields.io/badge/Android-8.0%2B%20(ARM64)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+ ARM64" /></a>
+  <a href="https://github.com/AKARandy/oh-my-monev/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/AKARandy/oh-my-monev/build.yml?branch=main&style=flat-square&label=build" alt="Build" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/AKARandy/oh-my-monev?style=flat-square" alt="License" /></a>
+</p>
 
-Oleh karena itu saya mengembangkan aplikasi **oh my monev** ini
+</div>
 
-Aplikasi ini bisa melakukan hal-hal berikut:
+---
 
-- Aplikasi memberi alarm pada jam yang ditetapkan oleh pengguna jika kehadiran belum tercatat (Defaultnya 20:00).
-- Aplikasi dapat mengisi formulir laporan, lalu mengirimnya pada jam yang Anda pilih. Sumber isian
-  wajib dipilih satu: templat isi absen buatan Anda, atau lanjutan otomatis dari laporan hari sebelumnya.
-- Dimana lanjutan otomatis itu sifatnya MASIH eksperimental dan berisiko. Aplikasi meminta konfirmasi sebelum menyalakannya.
-  Aplikasi menyusun ulang kalimat laporan sebelumnya secara offline di perangkat (perlu unduh file bahasa satu kali).
-  Makna kalimat dapat berubah. Pratinjau menunjukkan teks yang akan dikirim.
-- Aplikasi memeriksa semua teks sebelum mengisi formulir. Setiap bagian wajib berisi 100 sampai 5000 karakter.
-- Ponsel boleh dalam keadaan diam dan alarm tetap tepat waktu
+**oh my monev** membantu peserta MagangHub (Kemnaker) menjaga laporan harian di [monev.maganghub.kemnaker.go.id](https://monev.maganghub.kemnaker.go.id). Jika laporan belum terkirim sebelum pukul `23:59 WIB`, uang saku hari itu hangus, sehingga aplikasi ini mengingatkan tepat waktu dan menyiapkan pengisian darurat otomatis.
 
-Status: rilis stabil v1.1.0 tersedia (build dev terpisah pada tag `dev`).
+- **Alarm absen:** berbunyi pada jam pilihan kamu (default `20:00 WIB`) jika laporan hari ini belum terkirim
+- **Pengisian darurat:** mengisi dan mengirim formulir otomatis (default `22:30 WIB`) memakai salah satu dari 3 mode: **Template**, **Laporan sebelumnya**, atau **AI** (offline di perangkat)
+- **Verifikasi ketat:** memeriksa panjang tiap bagian (`100` sampai `5.000` karakter), membaca ulang isi formulir, lalu memastikan pengiriman lewat API Monev
+- **Penjaga sesi & pembaruan:** memeriksa sesi di latar belakang tiap 8 jam, mencoba ulang otomatis hingga 3 kali saat gagal koneksi, dan bisa melakukan update langsung dari dalam aplikasi
 
-## Tampilan (taken from a real phone)
+## Tampilan
 
-| Halaman Beranda | Halaman Otomatis |
-| :---: | :---: |
-| <img src="screenshots/WhatsApp Image 2026-11-23 at 08.51.52.jpeg" alt="Beranda" width="300" /> | <img src="screenshots/WhatsApp Image 2026-11-23 at 08.51.53.jpeg" alt="Otomatis" width="300" /> |
+Diambil langsung dari hp asli
+
+<table>
+  <tr>
+    <th width="50%">Beranda</th>
+    <th width="50%">Automasi</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="screenshots/beranda.jpg" alt="Beranda oh my monev" width="280" /></td>
+    <td align="center"><img src="screenshots/automasi.jpg" alt="Automasi oh my monev" width="280" /></td>
+  </tr>
+  <tr>
+    <td>Status laporan hari ini, Preview pengisian darurat, dan jadwal alarm berikutnya</td>
+    <td>Sakelar utama, Alarm absen, dan Pengisian darurat lengkap dengan badge mode</td>
+  </tr>
+</table>
+
+## Mode pengisian darurat
+
+| Mode | Cara kerja | Kebutuhan | Catatan |
+| :--- | :--- | :--- | :--- |
+| **Template** | Mengisi dari template buatan Anda | Atur template di editor **Pengisian darurat** | Paling aman dan konsisten |
+| **Laporan sebelumnya** | Menyalin persis laporan hari kerja terakhir berstatus **Hadir** | Minimal satu laporan **Hadir** sebelumnya | Tidak mengubah kalimat sumber |
+| **AI (eksperimental)** | Menulis ulang aktivitas laporan sebelumnya secara offline | Unduh model offline satu kali (~499 MB, bisa hapus kapan saja) | Makna dapat berubah, beresiko |
+
+## Kendali dan keamanan
+
+- Bukan layanan resmi Kemnaker atau MagangHub; aplikasi memakai akun dan sesi Anda sendiri, dan isi laporan tetap menjadi tanggung jawab Anda
+- Token akses dienkripsi dengan Android Keystore sebelum disimpan di perangkat
+- Semua percobaan tercatat rapi di tab **Log** (terkirim, sudah diisi di luar aplikasi, libur/cuti, atau gagal beserta penyebabnya)
+- Pembaruan APK dalam aplikasi memverifikasi checksum SHA-256 sebelum pemasangan
+- Tekan lama ikon aplikasi lalu pilih **Diagnostik** untuk mengekspor log ZIP di proses terpisah tanpa membuka aplikasi utama
 
 ## Struktur
 
-- `:core`: kode Kotlin tanpa bagian Android. Memeriksa teks, membuat laporan, menghitung waktu.
-- `:app`: aplikasi Android. Kode layar, kendali halaman web, alarm.
-- `specs/`: spesifikasi formal TLA+ untuk verifikasi mesin status inti.
-- `docs/`: rencana kerja. Aturan situs Monev (`monev-logic.md`). Catatan lain.
-- `.tools/`: alat bantu build untuk komputer ini. Tidak ada di repositori.
+- `:core`: logika Kotlin murni (validasi panjang teks, pembuat draf, penghitung jadwal, parser update)
+- `:app`: aplikasi Android (layar Jetpack Compose, pengendali WebView, alarm, layanan latar depan)
+- `specs/`: spesifikasi formal TLA+ untuk verifikasi mesin status inti
+- `docs/`: aturan situs Monev (`docs/monev-logic.md`) dan catatan teknis
 
 ## Build
 
-```powershell
-# Langkah 1: Buka folder repositori.
-# Langkah 2: Buat local.properties. Tulis jalur SDK di dalamnya.
-# Langkah 3: Jalankan perintah ini:
-.tools\gradle-8.10.2\bin\gradle.bat :core:test      # mulai dari tes ini. SDK tidak diperlukan.
-.tools\gradle-8.10.2\bin\gradle.bat :app:assembleDebug
+Memerlukan JDK 21, Gradle 8.10.2, dan Android SDK (`compileSdk 35`) yang ditulis di `local.properties`.
+
+```bash
+gradle :core:test          # tes logika inti (tanpa Android SDK)
+gradle :app:assembleDebug  # bangun APK debug
 ```
 
-## Penggunaan aplikasi 
+<details>
+<summary>Cara kerja teknis: sesi, jadwal, dan pengiriman</summary>
 
-Aplikasi memakai akun Anda dan sesi Anda.
-Anda bertanggung jawab atas teks yang dikirim aplikasi.
-Aplikasi menulis setiap tindakan otomatis ke dalam catatan. Anda dapat membaca teks setiap tindakan.
-Anda dapat menghentikan otomatisasi untuk satu hari.
+- **Sesi & keep-alive:** Anda masuk melalui WebView di tab **Sesi**. Aplikasi mengenkripsi token dengan Android Keystore, lalu menjalankan `SessionKeepAliveWorker` setiap 8 jam untuk memperbarui sesi dan memberi notifikasi lebih awal jika sesi habis.
+- **Jadwal & coba ulang:** `AlarmManager` menjadwalkan **Alarm absen** dan **Pengisian darurat** mengikuti hari kerja profil Monev (WIB). Saat pengisian darurat berjalan, layanan latar depan melewati hari libur, cuti, atau laporan yang sudah diisi di luar aplikasi (`ALREADY_FILLED`), dan menjadwalkan coba ulang hingga 3 kali sebelum `23:59 WIB` bila koneksi bermasalah.
+- **Pengisian & konfirmasi:** mesin meminta lokasi perangkat terlebih dahulu (dengan fallback perkiraan lokasi IP), mengisi kolom aktivitas, pelajaran, dan kendala lewat JavaScript, membaca kembali ketiga kolom (`100` sampai `5.000` karakter), mencentang pernyataan, menekan **Simpan dan Kirim**, lalu memverifikasi laporan langsung lewat API Monev sebelum menandai berhasil di tab **Log**.
 
-## Cara kerja
+Kode terkait: [penjadwalan](app/src/main/java/id/ohmymonev/android/schedule/AlarmScheduler.kt), [penjaga sesi](app/src/main/java/id/ohmymonev/android/schedule/SessionKeepAliveWorker.kt), [penyusunan draf](app/src/main/java/id/ohmymonev/android/engine/PreparedReportService.kt), [pengisian formulir](app/src/main/java/id/ohmymonev/android/engine/WebViewEngine.kt), [konfirmasi pengiriman](app/src/main/java/id/ohmymonev/android/engine/EngineAutoFillDelegate.kt), dan [pembaruan aplikasi](app/src/main/java/id/ohmymonev/android/data/AppUpdateController.kt).
 
-### Sesi dan jadwal
-
-Anda masuk ke situs Monev melalui WebView di tab **Sesi**. Aplikasi mengenkripsi token akses dengan
-kunci dari Android Keystore sebelum menyimpannya di ponsel. Aplikasi memakai token ini untuk membaca
-profil peserta, kehadiran, dan laporan harian melalui API Monev.
-
-`AlarmManager` menjadwalkan pengingat dan pengisian darurat sesuai hari kerja dan jam pilihan Anda (WIB).
-Pada jam pengingat, alarm berbunyi jika laporan hari ini masih perlu diisi. Pada jam pengisian darurat,
-layanan latar depan Android memeriksa status lagi. Layanan ini melewati hari libur, cuti, dan laporan
-yang sudah terkirim.
-
-### Sumber draf
-
-Pengisian darurat memakai draf yang sudah Anda tulis untuk hari ini. Jika belum ada draf, aplikasi
-memakai sumber yang Anda pilih.
-
-- **Templat.** Aplikasi mengganti `{tanggal}` dalam templat dengan tanggal laporan.
-- **Lanjutan otomatis.** Aplikasi membaca laporan lengkap terakhir yang Anda kirim untuk hari berstatus
-  **Hadir**. Aturan kata kerja menyusun ulang kalimat aktivitas yang dikenali. Model IndoT5 menyusun
-  ulang kalimat aktivitas lainnya di ponsel dengan ONNX Runtime. Aplikasi menyalin bagian pelajaran
-  dan kendala dari laporan sumber.
-
-Aplikasi menyimpan draf per peserta dan tanggal agar pengisian darurat dapat memakai kembali teks pratinjau.
-
-### Pengiriman dan konfirmasi
-
-Pengiriman dari **Beranda** dan pengisian darurat memakai formulir Monev di WebView. Aplikasi meminta
-lokasi perangkat terlebih dahulu. Jika lokasi belum tersedia, aplikasi mencoba perkiraan lokasi dari
-alamat IP. Setelah situs mengonfirmasi akses lokasi, JavaScript mengisi kolom aktivitas, pelajaran, dan kendala.
-
-Aplikasi membaca kembali ketiga kolom. Jika teks cocok dengan draf dan setiap kolom berisi 100 sampai
-5.000 karakter, aplikasi mencentang kotak pernyataan lalu menekan **Simpan dan Kirim**. Aplikasi
-menandai pengiriman berhasil di tab **Log** setelah API Monev mengonfirmasi laporan untuk peserta
-dan tanggal yang sama.
-
-Lihat kode [penjadwalan](app/src/main/java/id/ohmymonev/android/schedule/AlarmScheduler.kt),
-[penyusunan draf](app/src/main/java/id/ohmymonev/android/engine/PreparedReportService.kt),
-[pengisian formulir](app/src/main/java/id/ohmymonev/android/engine/WebViewEngine.kt), dan
-[konfirmasi pengiriman](app/src/main/java/id/ohmymonev/android/engine/EngineAutoFillDelegate.kt).
+</details>

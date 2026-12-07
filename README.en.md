@@ -1,105 +1,108 @@
-# oh my monev
+<div align="center">
 
-[![Build](https://github.com/AKARandy/oh-my-monev/actions/workflows/build.yml/badge.svg)](https://github.com/AKARandy/oh-my-monev/actions/workflows/build.yml)
-[![Release](https://img.shields.io/github/v/release/AKARandy/oh-my-monev?label=release)](https://github.com/AKARandy/oh-my-monev/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/AKARandy/oh-my-monev/total)](https://github.com/AKARandy/oh-my-monev/releases)
-[![Android](https://img.shields.io/badge/Android-8.0%2B%20(ARM64)-3DDC84?logo=android&logoColor=white)](https://github.com/AKARandy/oh-my-monev/releases/latest)
-[![License](https://img.shields.io/github/license/AKARandy/oh-my-monev)](LICENSE)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg" />
+  <img src="assets/banner-light.svg" alt="oh my monev" width="500" />
+</picture>
 
-oh my monev is an Android app. It helps MagangHub participants (Kemnaker, Indonesia) to record
-their daily attendance on https://monev.maganghub.kemnaker.go.id.
+<h3>Daily attendance reminder and emergency submitter for MagangHub</h3>
 
-Read this file in Indonesian: [README.md](README.md).
+<p>
+  <a href="https://github.com/AKARandy/oh-my-monev/releases/latest">
+    <img src="https://img.shields.io/badge/Download_APK-Latest_Release-0A6BFF?style=for-the-badge&logo=android&logoColor=white" alt="Download APK Latest Release" />
+  </a>
+</p>
 
-[Download stable version here](https://github.com/AKARandy/oh-my-monev/releases/latest) (For user) | [Download dev build version here](https://github.com/AKARandy/oh-my-monev/releases/tag/dev) (For debugging if you're developer).
+<p>
+  <a href="https://github.com/AKARandy/oh-my-monev/releases/tag/dev">Dev build</a> (for debugging)
+</p>
 
-MagangHub gives money to interns. But the participant must record attendance every day.
-If the participant does not send the record before 23:59 WIB, the participant loses the money
-for that day.
+<p>
+  <a href="#screenshots">Screenshots</a> |
+  <a href="#emergency-fill-modes">Fill modes</a> |
+  <a href="#control-and-safety">Safety</a> |
+  <a href="#build">Build</a> |
+  <a href="README.md">Bahasa Indonesia</a>
+</p>
 
-The app does this:
+<p>
+  <a href="https://github.com/AKARandy/oh-my-monev/releases/latest"><img src="https://img.shields.io/github/v/release/AKARandy/oh-my-monev?style=flat-square&label=release&color=0A6BFF" alt="Release" /></a>
+  <a href="https://github.com/AKARandy/oh-my-monev/releases"><img src="https://img.shields.io/github/downloads/AKARandy/oh-my-monev/total?style=flat-square&color=1B5E20" alt="Downloads" /></a>
+  <a href="https://github.com/AKARandy/oh-my-monev/releases/latest"><img src="https://img.shields.io/badge/Android-8.0%2B%20(ARM64)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+ ARM64" /></a>
+  <a href="https://github.com/AKARandy/oh-my-monev/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/AKARandy/oh-my-monev/build.yml?branch=main&style=flat-square&label=build" alt="Build" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/AKARandy/oh-my-monev?style=flat-square" alt="License" /></a>
+</p>
 
-- It gives an alarm at a set time (default: 20:00) if attendance is not recorded.
-- The app can fill the report form, then send it at the time you choose. You must pick one content
-  source: your own template, or an automatic continuation of the previous day's report.
-- The automatic continuation is experimental and risky. The app asks for confirmation before you
-  can turn it on. It rewrites the previous workday's report offline on the device (requires a one-time
-  language file download). Meaning can change. The preview shows the exact text that will be sent.
-- The app checks all text before it fills the form. Each part must have 100 to 5000 characters.
-- The phone can be idle. The alarms stay exact. A service keeps the phone awake during the fill.
+</div>
 
-Status: stable v1.1.0 released (separate rolling dev build on tag `dev`).
+---
+
+**oh my monev** helps MagangHub interns (Kemnaker, Indonesia) keep their daily attendance on [monev.maganghub.kemnaker.go.id](https://monev.maganghub.kemnaker.go.id). Participants who miss the `23:59 WIB` cutoff lose that day's allowance, so the app reminds you on schedule and runs emergency auto-submission when needed.
+
+- **Attendance alarm:** rings at your chosen time (default `20:00 WIB`) if today's report is still missing, staying exact even when the phone is idle
+- **Emergency submission:** fills and submits the form automatically (default `22:30 WIB`) using one of 3 modes: **Template**, **Laporan sebelumnya** (previous report), or **AI** (offline on device)
+- **Strict verification:** checks text length (`100` to `5,000` characters per section), reads back all form fields, and confirms the submission via the Monev API
+- **Session guard & updates:** checks session status every 8 hours in the background, retries up to 3 times on transient errors, and provides an in-app APK updater with SHA-256 verification
 
 ## Screenshots
 
-| Homepage | Automation page |
-| :---: | :---: |
-| <img src="screenshots/WhatsApp Image 2026-11-23 at 08.51.52.jpeg" alt="Beranda" width="300" /> | <img src="screenshots/WhatsApp Image 2026-11-23 at 08.51.53.jpeg" alt="Otomatis" width="300" /> |
+Captured directly from a real phone.
+
+<table>
+  <tr>
+    <th width="50%">Beranda (Home)</th>
+    <th width="50%">Automasi (Automation)</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="screenshots/beranda.jpg" alt="Beranda oh my monev" width="280" /></td>
+    <td align="center"><img src="screenshots/automasi.jpg" alt="Automasi oh my monev" width="280" /></td>
+  </tr>
+  <tr>
+    <td>Today's report status, emergency fill Preview, and next alarm schedule</td>
+    <td>Master switch, attendance alarm, and emergency fill card with active mode badge</td>
+  </tr>
+</table>
+
+## Emergency fill modes
+
+| Mode | How it works | Requirement | Notes |
+| :--- | :--- | :--- | :--- |
+| **Template** | Fills from your saved template and replaces `{tanggal}` automatically | Set up a template inside the **Pengisian darurat** editor | Safest and most consistent |
+| **Laporan sebelumnya** | Copies your latest workday report marked **Hadir** verbatim | At least one prior **Hadir** report | Keeps original text unchanged |
+| **AI (experimental)** | Rewrites the previous report's activities offline (verb rules + IndoT5 ONNX) | One-time offline model download (~499 MB, removable anytime) | Meaning can change; check **Preview** on Home before enabling |
+
+## Control and safety
+
+- Not an official Kemnaker or MagangHub service; the app uses your own account and session, and you remain responsible for submitted content
+- Access tokens are encrypted with Android Keystore before being saved on your device
+- Every attempt is recorded in the **Log** tab (submitted, already filled outside the app, holiday/leave, or failure details)
+- The in-app updater verifies SHA-256 checksums before launching installation
+- Long-press the app icon and select **Diagnostik** to export a diagnostic ZIP in an isolated process without opening the main app
 
 ## Structure
 
-- `:core`: Kotlin code with no Android parts. Checks the text, makes reports, calculates times.
-- `:app`: the Android app. Screen code, web page control, alarms.
-- `specs/`: TLA+ formal specifications verifying core state machines.
-- `docs/`: the plan. The rules of the Monev website (`monev-logic.md`). Other notes.
-- `.tools/`: the build tools for this computer. Not in the repository.
+- `:core`: pure Kotlin logic (length validation, draft generation, schedule calculation, update parsing)
+- `:app`: Android app (Jetpack Compose UI, WebView engine, alarms, foreground service)
+- `specs/`: TLA+ formal specifications verifying core state machines
+- `docs/`: Monev website rules (`docs/monev-logic.md`) and technical notes
 
 ## Build
 
-```powershell
-# Step 1: Go to the repository folder.
-# Step 2: Make local.properties. Write the SDK path in it.
-# Step 3: Run these commands:
-.tools\gradle-8.10.2\bin\gradle.bat :core:test      # start with these tests. No SDK is necessary.
-.tools\gradle-8.10.2\bin\gradle.bat :app:assembleDebug
+Requires JDK 21, Gradle 8.10.2, and Android SDK (`compileSdk 35`) configured in `local.properties`.
+
+```bash
+gradle :core:test          # pure logic tests (no Android SDK required)
+gradle :app:assembleDebug  # build debug APK
 ```
 
-## Approved use
+<details>
+<summary>Technical details: session, scheduling, and submission</summary>
 
-The app uses your account and your session. It does not invent report text.
-You are responsible for the text that the app sends.
-The app writes every automatic action to a log. You can read the text of each action.
-You can stop the automation for one day.
+- **Session & keep-alive:** you sign in through the WebView in the **Sesi** tab. The app encrypts the token with Android Keystore and runs `SessionKeepAliveWorker` every 8 hours to keep the session fresh and warn early if login expires.
+- **Scheduling & retries:** `AlarmManager` schedules the attendance alarm and **Pengisian darurat** on your Monev profile workdays (WIB). When triggered, the foreground service skips holidays, leave days, or reports already submitted externally (`ALREADY_FILLED`), and schedules up to 3 retries before `23:59 WIB` on transient failures.
+- **Filling & confirmation:** the engine requests device location first (falling back to IP geolocation), fills activities, lessons learned, and obstacles via JavaScript, reads back all three fields (`100` to `5,000` characters), checks the declaration box, clicks **Simpan dan Kirim**, and verifies the report through the Monev API before marking success in **Log**.
 
-## How it works
+Source code: [scheduling](app/src/main/java/id/ohmymonev/android/schedule/AlarmScheduler.kt), [session keep-alive](app/src/main/java/id/ohmymonev/android/schedule/SessionKeepAliveWorker.kt), [draft preparation](app/src/main/java/id/ohmymonev/android/engine/PreparedReportService.kt), [form filling](app/src/main/java/id/ohmymonev/android/engine/WebViewEngine.kt), [submission confirmation](app/src/main/java/id/ohmymonev/android/engine/EngineAutoFillDelegate.kt), and [in-app updater](app/src/main/java/id/ohmymonev/android/data/AppUpdateController.kt).
 
-### Session and scheduling
-
-You sign in to Monev through an Android WebView in the **Sesi** (Session) tab. The app encrypts
-your access token with a key from Android Keystore before saving it on your phone. It uses the
-token to read your profile, attendance, and daily reports through the Monev API.
-
-`AlarmManager` schedules reminders and emergency submissions (**Pengisian darurat**) on workdays
-at the times you choose, in Jakarta time (WIB). The reminder sounds if you still need to submit
-today's report. When an emergency submission is due, an Android foreground service checks the
-status again. It skips holidays, days on leave, and reports you have already submitted.
-
-### Draft sources
-
-For an emergency submission, the app uses the draft you wrote for today. If you have no draft
-for today, it uses the source you selected.
-
-- **Template.** The app replaces `{tanggal}` in your template with the report date.
-- **Automatic continuation.** The app reads your most recent complete report submitted for a day
-  marked **Hadir** (present). It uses verb rules to rewrite the activity sentences it recognizes.
-  For the remaining activity sentences, it runs the IndoT5 model on your phone with ONNX Runtime.
-  It copies the lessons learned and obstacles from the source report.
-
-The app saves the draft with the participant ID and date so the service can reuse the text from the preview.
-
-### Submission and confirmation
-
-Both the **Beranda** (Home) tab and the emergency submission service use the Monev form in a WebView.
-The app first requests the device's location. If that is unavailable, it tries to estimate the location
-from the IP address. Once the site confirms location access, JavaScript fills in the activities,
-lessons learned, and obstacles.
-
-The app reads all three fields back from the form. If the text matches the draft and each field
-contains 100 to 5,000 characters, it checks the declaration box and selects **Simpan dan Kirim**
-(Save and Submit). The app marks the submission as successful in the **Log** tab only after the
-Monev API confirms the report for the same participant and date.
-
-See the code for [scheduling](app/src/main/java/id/ohmymonev/android/schedule/AlarmScheduler.kt),
-[draft preparation](app/src/main/java/id/ohmymonev/android/engine/PreparedReportService.kt),
-[form filling](app/src/main/java/id/ohmymonev/android/engine/WebViewEngine.kt), and
-[submission confirmation](app/src/main/java/id/ohmymonev/android/engine/EngineAutoFillDelegate.kt).
+</details>
