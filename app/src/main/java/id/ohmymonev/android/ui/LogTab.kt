@@ -62,17 +62,21 @@ private fun plain(outcome: EngineOutcome): String = when (outcome) {
     EngineOutcome.RETRYABLE_ERROR -> "Koneksi gagal, dicoba lagi"
 }
 
-private fun dotColor(outcome: EngineOutcome): Color = when (outcome) {
-    EngineOutcome.SUBMITTED, EngineOutcome.FILL_OK, EngineOutcome.ALREADY_FILLED -> Color(0xFF17613A)
-    EngineOutcome.DAY_NOT_FILLABLE -> Color(0xFF5F6570)
-    EngineOutcome.LOGIN_REQUIRED,
-    EngineOutcome.LOADING_TIMEOUT,
-    EngineOutcome.LOCATION_CHECK_FAILS,
-    EngineOutcome.READBACK_MISMATCH,
-    EngineOutcome.SUBMIT_FAILED,
-    EngineOutcome.RETRYABLE_ERROR,
-    -> Color(0xFFDB162F)
-    EngineOutcome.UNKNOWN -> Color(0xFF8A8F98)
+@Composable
+private fun dotColor(outcome: EngineOutcome): Color {
+    val statusColors = LocalStatusColors.current
+    return when (outcome) {
+        EngineOutcome.SUBMITTED, EngineOutcome.FILL_OK, EngineOutcome.ALREADY_FILLED -> statusColors.success
+        EngineOutcome.DAY_NOT_FILLABLE -> statusColors.neutral
+        EngineOutcome.LOGIN_REQUIRED,
+        EngineOutcome.LOADING_TIMEOUT,
+        EngineOutcome.LOCATION_CHECK_FAILS,
+        EngineOutcome.READBACK_MISMATCH,
+        EngineOutcome.SUBMIT_FAILED,
+        EngineOutcome.RETRYABLE_ERROR,
+        -> statusColors.logError
+        EngineOutcome.UNKNOWN -> statusColors.logUnknown
+    }
 }
 
 /** Log: baris ringkas, satu warna per hasil, detail dilipat ke baris kecil. */

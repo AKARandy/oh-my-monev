@@ -362,4 +362,42 @@ class PreparedReportServiceTest {
         assertEquals(GenerationTier.TEMPLATE, outcome.tier)
         assertEquals(templateLesson, outcome.draft.pelajaran)
     }
+
+    @Test fun automaticModeFallsBackWhenAiFailsAndFallbackConfigured() = runBlocking {
+        val session = session()
+        useFakeParaphraser = false
+
+        TimeSettingsStore(context).save(
+            ScheduleSettings(
+                escalationSource = ScheduleSettings.ContentSource.AUTOMATIC,
+                escalationAiFallback = ScheduleSettings.AiFallback.NONE,
+            ),
+        )
+        val noFallback = service(session).prepare()
+        assertTrue(noFallback.outcome() is GenerationOutcome.Failed)
+
+        TimeSettingsStore(context).save(
+            ScheduleSettings(
+                escalationSource = ScheduleSettings.ContentSource.AUTOMATIC,
+                escalationAiFallback = ScheduleSettings.AiFallback.PREVIOUS_REPORT,
+            ),
+        )
+        val prevFallback = service(session).prepare()
+        val prevOutcome = prevFallback.outcome() as GenerationOutcome.Generated
+        assertEquals(GenerationTier.PREVIOUS_REPORT, prevOutcome.tier)
+        assertEquals(activity, prevOutcome.draft.aktivitas)
+
+        val templateLesson = lesson.replace("Memahami", "Mempelajari")
+        store.saveTemplate(ReportTemplate(activity, templateLesson, obstacle))
+        TimeSettingsStore(context).save(
+            ScheduleSettings(
+                escalationSource = ScheduleSettings.ContentSource.AUTOMATIC,
+                escalationAiFallback = ScheduleSettings.AiFallback.TEMPLATE,
+            ),
+        )
+        val tplFallback = service(session).prepare()
+        val tplOutcome = tplFallback.outcome() as GenerationOutcome.Generated
+        assertEquals(GenerationTier.TEMPLATE, tplOutcome.tier)
+        assertEquals(templateLesson, tplOutcome.draft.pelajaran)
+    }
 }

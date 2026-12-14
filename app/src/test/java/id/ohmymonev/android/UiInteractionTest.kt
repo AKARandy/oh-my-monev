@@ -152,8 +152,7 @@ class UiInteractionTest {
     }
 
     @Test
-    fun emergencyEditorDisablesToggleWhenSourceNotReadyButAllowsSavingOff() {
-        var savedEnabled: Boolean? = null
+    fun emergencyEditorFreezesSaveWhenSourceNotReadyAndRemovesEnableToggle() {
         compose.setContent {
             OhMyMonevTheme {
                 AlarmEditor(
@@ -166,28 +165,26 @@ class UiInteractionTest {
                     autoReady = false,
                     profileDays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY),
                     onDismiss = {},
-                    onSave = { _, en, _, _ -> savedEnabled = en },
+                    onSave = { _, _, _, _ -> },
                 )
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("editor-enable-toggle").assertIsNotEnabled()
+        org.junit.Assert.assertTrue(
+            compose.onAllNodesWithTag("editor-enable-toggle").fetchSemanticsNodes().isEmpty(),
+        )
         org.junit.Assert.assertTrue(
             compose.onAllNodesWithText("Buat template dulu untuk mengaktifkan").fetchSemanticsNodes().isEmpty(),
         )
-        compose.onNodeWithText("Simpan").assertIsEnabled().performClick()
-        compose.waitForIdle()
-        org.junit.Assert.assertEquals(false, savedEnabled)
+        compose.onNodeWithText("Simpan").assertIsNotEnabled()
 
         compose.onNodeWithText("AI (eksperimental)").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("editor-enable-toggle").assertIsNotEnabled()
-        compose.onNodeWithText("Unduh AI dulu untuk mengaktifkan").assertExists()
-        compose.onNodeWithText("Simpan").assertIsEnabled()
+        compose.onNodeWithText("Simpan").assertIsNotEnabled()
     }
 
     @Test
-    fun previousReportOptionEnablesEmergencyToggleWithoutTemplateOrModel() {
+    fun previousReportOptionEnablesSaveWithoutTemplateOrModel() {
         var savedEnabled: Boolean? = null
         var savedSource: ScheduleSettings.ContentSource? = null
         compose.setContent {
@@ -195,7 +192,7 @@ class UiInteractionTest {
                 AlarmEditor(
                     title = "Pengisian darurat",
                     initialTime = LocalTime.of(22, 30),
-                    initialEnabled = false,
+                    initialEnabled = true,
                     initialDays = setOf(DayOfWeek.MONDAY),
                     initialSource = ScheduleSettings.ContentSource.TEMPLATE,
                     templateReady = false,
@@ -210,13 +207,13 @@ class UiInteractionTest {
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("editor-enable-toggle").assertIsNotEnabled()
+        compose.onNodeWithText("Simpan").assertIsNotEnabled()
 
         compose.onNodeWithText("Laporan hari kerja sebelumnya").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Memakai laporan hari kerja sebelumnya sama persis").assertExists()
-        compose.onNodeWithTag("editor-enable-toggle").assertIsEnabled().performClick()
-        compose.waitForIdle()
+        org.junit.Assert.assertTrue(
+            compose.onAllNodesWithText("Memakai laporan hari kerja sebelumnya sama persis").fetchSemanticsNodes().isEmpty(),
+        )
         compose.onNodeWithText("Simpan").assertIsEnabled().performClick()
         compose.waitForIdle()
         org.junit.Assert.assertEquals(true, savedEnabled)
@@ -350,7 +347,7 @@ class UiInteractionTest {
 
         compose.onNodeWithText("20:00").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Jam (WIB, 24 jam)").assertExists()
+        compose.onNodeWithTag("alarm-editor-screen").assertExists()
         compose.onNodeWithText("Batal").performClick()
         compose.waitForIdle()
 
@@ -368,7 +365,7 @@ class UiInteractionTest {
 
         compose.onNodeWithText("Alarm absen").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Jam (WIB, 24 jam)").assertExists()
+        compose.onNodeWithTag("alarm-editor-screen").assertExists()
         compose.onNodeWithText("Batal").performClick()
         compose.waitForIdle()
 
@@ -399,11 +396,71 @@ class UiInteractionTest {
         compose.waitForIdle()
         compose.onNodeWithText("Template saya").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Mengirim teks dari template laporan yang anda buat").assertExists()
+        org.junit.Assert.assertTrue(
+            compose.onAllNodesWithText("Mengirim teks dari template laporan yang anda buat").fetchSemanticsNodes().isEmpty(),
+        )
         org.junit.Assert.assertTrue(
             compose.onAllNodesWithText("Buat template dulu untuk mengaktifkan").fetchSemanticsNodes().isEmpty(),
         )
         compose.onNodeWithTag("editor-open-template").assertExists()
         compose.onNodeWithText("Atur template").assertExists()
+    }
+
+    @Test
+    fun alarmEditorPromptsSaveDiscardCancelWhenClosingWithUnsavedChanges() {
+        var dismissed = 0
+        compose.setContent {
+            OhMyMonevTheme {
+                AlarmEditor(
+                    title = "Alarm absen",
+                    initialTime = LocalTime.of(20, 0),
+                    initialEnabled = true,
+                    initialDays = setOf(DayOfWeek.MONDAY),
+                    profileDays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY),
+                    onDismiss = { dismissed++ },
+                    onSave = { _, _, _, _ -> },
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Sel").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Batal").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Simpan perubahan?").assertExists()
+        compose.onNodeWithTag("unsaved-cancel").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(0, dismissed)
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("Simpan perubahan?").fetchSemanticsNodes().isEmpty())
+
+        compose.onNodeWithText("Batal").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("unsaved-discard").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun settingsScreenSwitchesAndPersistsThemeAndReturnsToBeranda() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("app_theme", Context.MODE_PRIVATE).edit().clear().commit()
+        compose.setContent {
+            id.ohmymonev.android.ui.AppRoot()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("open-settings").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("settings-screen").assertExists()
+
+        compose.onNodeWithTag("theme-option-dark").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(
+            id.ohmymonev.android.data.ThemeMode.DARK,
+            id.ohmymonev.android.data.ThemeStore.read(context),
+        )
+
+        compose.onNodeWithTag("settings-back").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Status laporan hari ini").assertExists()
     }
 }

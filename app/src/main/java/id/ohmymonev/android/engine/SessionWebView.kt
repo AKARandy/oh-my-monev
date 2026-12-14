@@ -121,7 +121,7 @@ internal object SessionWebView {
         require(trusted(destination))
         val value = JSONObject.quote(token).replace("<", "\\u003c")
         val target = JSONObject.quote(destination).replace("<", "\\u003c")
-        return "<html><head><meta charset='UTF-8'></head><body><script>" +
+        return "<html><head><meta charset='UTF-8'><style>html,body{margin:0;background:transparent}</style></head><body><script>" +
             "sessionStorage.setItem('monev_access_token',$value);location.replace($target);" +
             "</script></body></html>"
     }

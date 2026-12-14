@@ -26,15 +26,25 @@ class DiagnosticsActivity : Activity() {
         val density = resources.displayMetrics.density
         val padding = (24 * density).toInt()
         val buttonTopMargin = (16 * density).toInt()
+        val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val bgColor = if (dark) android.graphics.Color.rgb(7, 7, 8) else android.graphics.Color.rgb(247, 248, 250)
+        val primaryTextColor = if (dark) android.graphics.Color.rgb(242, 242, 245) else android.graphics.Color.BLACK
+        val secondaryTextColor = if (dark) android.graphics.Color.rgb(154, 156, 163) else android.graphics.Color.rgb(95, 101, 112)
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
             setPadding(padding, padding, padding, padding)
-            setBackgroundColor(android.graphics.Color.rgb(247, 248, 250))
+            setBackgroundColor(bgColor)
         }
-        layout.addView(TextView(this).apply { text = "Diagnostik"; textSize = 28f; setTextColor(android.graphics.Color.BLACK) })
-        layout.addView(TextView(this).apply { text = "Simpan log aplikasi tanpa membuka aplikasi"; textSize = 17f; setPadding(0, padding, 0, padding) })
-        status = TextView(this).apply { text = "Data aplikasi tetap tersimpan"; textSize = 16f }
+        layout.addView(TextView(this).apply { text = "Diagnostik"; textSize = 28f; setTextColor(primaryTextColor) })
+        layout.addView(TextView(this).apply {
+            text = "Simpan log aplikasi tanpa membuka aplikasi"
+            textSize = 17f
+            setTextColor(secondaryTextColor)
+            setPadding(0, padding, 0, padding)
+        })
+        status = TextView(this).apply { text = "Data aplikasi tetap tersimpan"; textSize = 16f; setTextColor(primaryTextColor) }
         layout.addView(status)
         export = Button(this).apply {
             text = "Ekspor diagnostik"

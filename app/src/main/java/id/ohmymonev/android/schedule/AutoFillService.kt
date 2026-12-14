@@ -9,6 +9,9 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Layanan layar depan tipe dataSync yang satu-satunya tugasnya menjalankan
@@ -22,26 +25,56 @@ class AutoFillService : Service() {
     private val deadlineHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val deadline = Runnable {
         val dateIso = java.time.LocalDate.now(id.ohmymonev.core.schedule.ScheduleCalculator.asiaJakarta).toString()
-        val record = id.ohmymonev.core.enginecore.RunRecord(
-            date = dateIso,
-            attemptedAtISO = java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(java.time.OffsetDateTime.now()),
-            outcome = id.ohmymonev.core.enginecore.EngineOutcome.LOADING_TIMEOUT,
-            attempt = 1,
-            detail = "Batas waktu layanan pengisian tercapai.",
-            trigger = "EMERGENCY",
-            lastStage = "service_timeout",
-            verification = "UNCONFIRMED",
-        )
-        runCatching { id.ohmymonev.android.data.AppStore(this).appendRecord(record) }
-        val factory = NotificationFactory(this)
-        factory.ensureChannels()
-        if (factory.canPostNotifications()) {
-            NotificationManagerCompat.from(this).notify(
-                NotificationFactory.NOTIF_ID_ESCALATION,
-                factory.escalation("Pengisian otomatis terhenti karena batas waktu."),
-            )
+        val appContext = applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val store = id.ohmymonev.android.data.AppStore(appContext)
+                val attempt = runCatching {
+                    store.records().count { it.date == dateIso && it.trigger != "MANUAL" } + 1
+                }.getOrDefault(1)
+                val record = id.ohmymonev.core.enginecore.RunRecord(
+                    date = dateIso,
+                    attemptedAtISO = java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(java.time.OffsetDateTime.now()),
+                    outcome = id.ohmymonev.core.enginecore.EngineOutcome.LOADING_TIMEOUT,
+                    attempt = attempt,
+                    detail = "Batas waktu layanan pengisian tercapai.",
+                    trigger = "EMERGENCY",
+                    lastStage = "service_timeout",
+                    verification = "UNCONFIRMED",
+                )
+                runCatching { store.appendRecord(record) }
+                val settings = runCatching { TimeSettingsStore(appContext).settingsOnce() }.getOrNull()
+                var retried = false
+                if (settings?.masterEnabled == true) {
+                    val next = id.ohmymonev.android.engine.nextEmergencyRetryTime(
+                        records = runCatching { store.records() }.getOrDefault(emptyList()),
+                        dateIso = dateIso,
+                        now = java.time.ZonedDateTime.now(id.ohmymonev.core.schedule.ScheduleCalculator.asiaJakarta),
+                        retryLimit = settings.escalationRetryLimit,
+                        intervalMinutes = settings.escalationRetryIntervalMinutes,
+                    )
+                    if (next != null) {
+                        AlarmScheduler.scheduleRetry(appContext, next)
+                        retried = true
+                    } else if (settings.escalationAlarmOnFail) {
+                        ReminderController.triggerEmergencyFailAlarm(appContext, dateIso)
+                    }
+                }
+                val factory = NotificationFactory(appContext)
+                factory.ensureChannels()
+                if (factory.canPostNotifications()) {
+                    NotificationManagerCompat.from(appContext).notify(
+                        NotificationFactory.NOTIF_ID_ESCALATION,
+                        factory.escalation(
+                            if (retried) "Pengisian otomatis terhenti karena batas waktu. Akan dicoba lagi otomatis."
+                            else "Pengisian otomatis terhenti karena batas waktu.",
+                        ),
+                    )
+                }
+            } finally {
+                stopSelf()
+            }
         }
-        stopSelf()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

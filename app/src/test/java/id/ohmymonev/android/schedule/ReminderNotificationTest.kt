@@ -130,4 +130,16 @@ class ReminderNotificationTest {
         }
     }
 
+    @Test fun alarmNotificationReflectsCustomSnoozeMinutes() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val manager = app.getSystemService(NotificationManager::class.java)
+        val notifications = ReminderNotifications(app)
+        assertTrue(notifications.post("custom-snooze", "Alarm", "Isi", alarm = true, snoozeMinutes = 15))
+        val notification = manager.activeNotifications.single().notification
+        assertEquals(listOf("Hentikan", "Tunda 15 menit", "Buka situs"),
+            notification.actions.map { it.title.toString() })
+        notifications.cancel("custom-snooze")
+    }
+
 }

@@ -8,6 +8,7 @@ import android.media.RingtoneManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -17,6 +18,7 @@ import id.ohmymonev.android.data.SessionRepository
 import id.ohmymonev.android.engine.SiteStatusProbe
 import id.ohmymonev.core.enginecore.TodayState
 import id.ohmymonev.core.schedule.ScheduleCalculator
+import id.ohmymonev.core.schedule.ScheduleSettings
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -44,6 +46,8 @@ internal class ReminderController(private val context: Context) {
     private val network: ConnectivityManager? = context.getSystemService(ConnectivityManager::class.java)
     private val manager: NotificationManager? = context.getSystemService(NotificationManager::class.java)
     private val vibrator: Vibrator? = context.getSystemService(Vibrator::class.java)
+    private var reminderSettings = ScheduleSettings()
+    private var initializedEnabled = false
     private var enabled = false
     private var listening = false
     private var online = false
@@ -53,6 +57,7 @@ internal class ReminderController(private val context: Context) {
     private var alarmState: AlarmState = AlarmState.Idle
     private val failures = mutableMapOf<String, Int>()
     private val warned = mutableSetOf<String>()
+    private val missedRepeats = mutableMapOf<String, Int>()
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
@@ -65,8 +70,11 @@ internal class ReminderController(private val context: Context) {
 
     init {
         scope.launch {
-            TimeSettingsStore(context).settings.map { it.masterEnabled && it.reminderEnabled }
-                .distinctUntilChanged().collect { active ->
+            TimeSettingsStore(context).settings.collect { settings ->
+                reminderSettings = settings
+                val active = settings.masterEnabled && settings.reminderEnabled
+                if (!initializedEnabled || active != enabled) {
+                    initializedEnabled = true
                     enabled = active
                     if (active) {
                         listening = runCatching {
@@ -78,11 +86,13 @@ internal class ReminderController(private val context: Context) {
                         check?.cancel()
                         timer?.cancel()
                         stopAlarm()
+                        missedRepeats.clear()
                         withContext(Dispatchers.IO) { clear(context) }
                         failures.clear()
                         warned.clear()
                     }
                 }
+            }
         }
         scope.launch {
             sessions.state.map { Triple(it.initializing, it.usable, it.version) }
@@ -100,14 +110,32 @@ internal class ReminderController(private val context: Context) {
 
     fun handle(intent: Intent?) {
         val key = intent?.data?.schemeSpecificPart
+        if (intent?.action == ACTION_EMERGENCY_FAIL_ALARM && key != null) {
+            val now = ZonedDateTime.now(ScheduleCalculator.asiaJakarta)
+            if (now.toLocalTime() < LocalTime.of(23, 59)) {
+                startAlarm(
+                    key = key,
+                    now = now,
+                    title = "Pengisian darurat gagal.",
+                    detail = "Semua percobaan gagal. Buka situs dan kirim laporan sebelum 23.59 WIB.",
+                )
+            }
+            return
+        }
         val current = alarmState
         if (key != null && current is AlarmState.Ringing && current.key == key) {
             when (intent.action) {
-                "stop" -> stopAlarm()
-                "snooze" -> {
+                "stop" -> {
+                    missedRepeats.remove(key)
                     stopAlarm()
-                    save(key, System.currentTimeMillis() + 600_000)
-                    warned.removeAll { it.startsWith("$key:") }
+                }
+                "snooze" -> {
+                    missedRepeats.remove(key)
+                    stopAlarm()
+                    if (!key.startsWith("emergency/")) {
+                        save(key, System.currentTimeMillis() + reminderSettings.reminderSnoozeMinutes * 60_000L)
+                        warned.removeAll { it.startsWith("$key:") }
+                    }
                 }
             }
         }
@@ -250,14 +278,20 @@ internal class ReminderController(private val context: Context) {
         val day = if (today) "hari ini" else date.format(
             java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.forLanguageTag("id")))
         when (state) {
-            TodayState.FILLED -> notifications.post(key, "Laporan $day sudah terkirim.",
-                "Tidak perlu mengisi lagi. Buka laporan untuk memeriksa isinya.", normal = today)
-            TodayState.LIBUR, TodayState.LEAVE ->
+            TodayState.FILLED -> {
+                missedRepeats.remove(key)
+                notifications.post(key, "Laporan $day sudah terkirim.",
+                    "Tidak perlu mengisi lagi. Buka laporan untuk memeriksa isinya.", normal = today)
+            }
+            TodayState.LIBUR, TodayState.LEAVE -> {
+                missedRepeats.remove(key)
                 notifications.post(key, "Tidak perlu mengisi laporan $day.", "Periksa status di situs.")
+            }
             TodayState.UNFILLED -> {
                 if (today && now.toLocalTime() < LocalTime.of(23, 59)) {
                     startAlarm(key, now)
                 } else {
+                    missedRepeats.remove(key)
                     if (BuildConfig.DEBUG) Log.i(TAG, "Alarm suppressed date=$date reason=deadline_passed")
                     notifications.post(key, "Laporan $day belum terkirim.", "Periksa laporan di situs.")
                 }
@@ -267,17 +301,30 @@ internal class ReminderController(private val context: Context) {
     }
 
     @Suppress("DEPRECATION")
-    private fun startAlarm(key: String, now: ZonedDateTime) {
+    private fun startAlarm(
+        key: String,
+        now: ZonedDateTime,
+        title: String = "Laporan hari ini belum terkirim.",
+        detail: String = "Buka situs dan kirim laporan sebelum 23.59 WIB.",
+    ) {
         if (alarmState is AlarmState.Closed) return
         stopAlarm()
         val channel = notifications.alarmChannel()
-        if (!notifications.post(key, "Laporan hari ini belum terkirim.",
-                "Buka situs dan kirim laporan sebelum 23.59 WIB.", alarm = true)) {
+        val isEmergency = key.startsWith("emergency/")
+        if (!notifications.post(
+                key = key,
+                title = title,
+                detail = detail,
+                alarm = true,
+                snoozeMinutes = reminderSettings.reminderSnoozeMinutes,
+                allowSnooze = !isEmergency,
+            )) {
             if (BuildConfig.DEBUG) Log.i(TAG, "Alarm suppressed date=${now.toLocalDate()} reason=notification_blocked")
             return
         }
+        val maxRingMs = reminderSettings.reminderRingMinutes.coerceIn(1, 5) * 60_000L
         val duration = java.time.Duration.between(now, now.withHour(23).withMinute(59).withSecond(0).withNano(0))
-            .toMillis().coerceIn(1, 300_000)
+            .toMillis().coerceIn(1, maxRingMs)
         val acquiredWakeLock = context.getSystemService(PowerManager::class.java)
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "oh-my-monev:reminder")
             ?.apply { acquire(duration) }
@@ -346,10 +393,22 @@ internal class ReminderController(private val context: Context) {
                     if (timedOut) {
                         notifications.post(
                             key,
-                            "Laporan hari ini belum terkirim.",
-                            "Buka situs dan kirim laporan sebelum 23.59 WIB.",
+                            title,
+                            detail,
                             normal = true,
                         )
+                        if (!isEmergency) {
+                            val repeatLimit = reminderSettings.reminderRepeatLimit
+                            val used = missedRepeats.getOrDefault(key, 0)
+                            val canRepeat = repeatLimit < 0 || used < repeatLimit
+                            val nextAt = System.currentTimeMillis() + reminderSettings.reminderSnoozeMinutes * 60_000L
+                            val deadlineMs = now.withHour(23).withMinute(59).withSecond(0).withNano(0).toInstant().toEpochMilli()
+                            if (canRepeat && nextAt < deadlineMs) {
+                                missedRepeats[key] = used + 1
+                                save(key, nextAt)
+                                requestCheck()
+                            }
+                        }
                     }
                 }
             }
@@ -389,10 +448,24 @@ internal class ReminderController(private val context: Context) {
     private fun save(key: String, due: Long) = preferences.edit().putLong(key, due).apply()
 
     companion object {
+        const val ACTION_EMERGENCY_FAIL_ALARM = "emergency_fail_alarm"
         private const val DONE = -1L
         private const val UNBOUND = "@unbound"
         private const val TAG = "MonevReminder"
         private fun store(context: Context) = context.getSharedPreferences("reminder_checks", Context.MODE_PRIVATE)
+
+        fun triggerEmergencyFailAlarm(context: Context, dateIso: String) {
+            val intent = Intent(context, GuardService::class.java)
+                .setAction(ACTION_EMERGENCY_FAIL_ALARM)
+                .setData(android.net.Uri.fromParts("monev-reminder", "emergency/$dateIso", null))
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            }
+        }
 
         fun enqueue(context: Context, account: String?, date: LocalDate) {
             val store = store(context)

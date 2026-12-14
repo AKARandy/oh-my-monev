@@ -32,6 +32,28 @@ data class ScheduleSettings(
 
     /** Sumber isian pengisian darurat: templat pengguna, laporan hari kerja sebelumnya, atau lanjutan otomatis (eksperimen). Wajib pilih satu. */
     val escalationSource: ContentSource = ContentSource.TEMPLATE,
+
+    /** Durasi tunda (snooze) alarm absen dalam menit: 5, 10, 15, atau 30. */
+    val reminderSnoozeMinutes: Int = 10,
+
+    /** Durasi maksimum dering alarm absen dalam menit: 1, 3, atau 5. */
+    val reminderRingMinutes: Int = 5,
+
+    /** Batas pengulangan otomatis jika alarm terlewat: 0 (Tidak), 1, 2, atau -1 (Terus). */
+    val reminderRepeatLimit: Int = 0,
+
+    /** Batas percobaan ulang pengisian darurat: 0 (Tidak), 2, 4, atau -1 (Terus). */
+    val escalationRetryLimit: Int = 2,
+
+    /** Jeda antar percobaan ulang pengisian darurat dalam menit: 5, 10, 15, atau 30. */
+    val escalationRetryIntervalMinutes: Int = 10,
+
+    /** Cadangan jika mode AI gagal membuat atau memvalidasi draf. */
+    val escalationAiFallback: AiFallback = AiFallback.NONE,
+
+    /** Bunyikan alarm keras jika semua percobaan pengisian darurat gagal sebelum 23:59. */
+    val escalationAlarmOnFail: Boolean = true,
 ) {
     enum class ContentSource { TEMPLATE, PREVIOUS_REPORT, AUTOMATIC }
+    enum class AiFallback { NONE, PREVIOUS_REPORT, TEMPLATE }
 }

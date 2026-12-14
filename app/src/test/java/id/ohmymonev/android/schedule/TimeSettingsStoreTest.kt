@@ -143,4 +143,35 @@ class TimeSettingsStoreTest {
         assertEquals(ScheduleSettings.ContentSource.PREVIOUS_REPORT, store.settingsOnce().escalationSource)
     }
 
+    @Test fun alarmAndRetryOptionsRoundTripAndValidate() = runBlocking {
+        val custom = ScheduleSettings(
+            reminderSnoozeMinutes = 15,
+            reminderRingMinutes = 3,
+            reminderRepeatLimit = -1,
+            escalationRetryLimit = -1,
+            escalationRetryIntervalMinutes = 5,
+            escalationAiFallback = ScheduleSettings.AiFallback.TEMPLATE,
+            escalationAlarmOnFail = false,
+        )
+        store.save(custom)
+        assertEquals(custom, store.settingsOnce())
+
+        preferences.edit {
+            it[intPreferencesKey("reminder_snooze_minutes")] = 99
+            it[intPreferencesKey("reminder_ring_minutes")] = 99
+            it[intPreferencesKey("reminder_repeat_limit")] = 99
+            it[intPreferencesKey("escalation_retry_limit")] = 99
+            it[intPreferencesKey("escalation_retry_interval_minutes")] = 99
+            it[stringPreferencesKey("escalation_ai_fallback")] = "UNKNOWN"
+        }
+        val defaulted = store.settingsOnce()
+        val expectedDefaults = ScheduleSettings()
+        assertEquals(expectedDefaults.reminderSnoozeMinutes, defaulted.reminderSnoozeMinutes)
+        assertEquals(expectedDefaults.reminderRingMinutes, defaulted.reminderRingMinutes)
+        assertEquals(expectedDefaults.reminderRepeatLimit, defaulted.reminderRepeatLimit)
+        assertEquals(expectedDefaults.escalationRetryLimit, defaulted.escalationRetryLimit)
+        assertEquals(expectedDefaults.escalationRetryIntervalMinutes, defaulted.escalationRetryIntervalMinutes)
+        assertEquals(expectedDefaults.escalationAiFallback, defaulted.escalationAiFallback)
+    }
+
 }

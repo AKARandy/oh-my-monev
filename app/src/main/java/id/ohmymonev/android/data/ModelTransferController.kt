@@ -89,7 +89,7 @@ object ModelTransferController {
 
     fun startDelete(
         context: Context,
-        saveMutex: Mutex,
+        saveMutex: Mutex = TimeSettingsStore.saveMutex,
     ) {
         if (_state.value.busy) return
         val appContext = context.applicationContext
@@ -98,7 +98,6 @@ object ModelTransferController {
         job = scope.launch {
             var failed = false
             try {
-                if (!FeatureReadiness.read(appContext).ready) return@launch
                 val store = TimeSettingsStore(appContext)
                 PreparedReportService(appContext).deleteAutomaticModel {
                     saveMutex.withLock {

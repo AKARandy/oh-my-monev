@@ -41,14 +41,26 @@ class EngineFailureTest {
         val date = "2026-11-12"
         val now = java.time.ZonedDateTime.parse("2026-11-12T22:30:00+07:00[Asia/Jakarta]")
         fun rec(trigger: String) = RunRecord(date, "2026-11-12T22:30:00+07:00", EngineOutcome.RETRYABLE_ERROR, 1, trigger = trigger)
-        val first = nextEmergencyRetryTime(listOf(rec("EMERGENCY")), date, now)
-        assertEquals(now.plusMinutes(5).toInstant(), first?.toInstant())
-        val second = nextEmergencyRetryTime(listOf(rec("EMERGENCY"), rec("EMERGENCY"), rec("MANUAL")), date, now)
-        assertEquals(now.plusMinutes(20).toInstant(), second?.toInstant())
-        val capped = nextEmergencyRetryTime(listOf(rec("EMERGENCY"), rec("EMERGENCY"), rec("EMERGENCY")), date, now)
+        assertNull(nextEmergencyRetryTime(listOf(rec("EMERGENCY")), date, now, retryLimit = 0, intervalMinutes = 5))
+
+        val first = nextEmergencyRetryTime(listOf(rec("EMERGENCY")), date, now, retryLimit = 2, intervalMinutes = 10)
+        assertEquals(now.plusMinutes(10).toInstant(), first?.toInstant())
+        val second = nextEmergencyRetryTime(listOf(rec("EMERGENCY"), rec("EMERGENCY"), rec("MANUAL")), date, now, retryLimit = 2, intervalMinutes = 15)
+        assertEquals(now.plusMinutes(15).toInstant(), second?.toInstant())
+        val capped = nextEmergencyRetryTime(listOf(rec("EMERGENCY"), rec("EMERGENCY"), rec("EMERGENCY")), date, now, retryLimit = 2, intervalMinutes = 10)
         assertNull(capped)
+
+        val unlimited = nextEmergencyRetryTime(
+            listOf(rec("EMERGENCY"), rec("EMERGENCY"), rec("EMERGENCY"), rec("EMERGENCY"), rec("EMERGENCY")),
+            date,
+            now,
+            retryLimit = -1,
+            intervalMinutes = 5,
+        )
+        assertEquals(now.plusMinutes(5).toInstant(), unlimited?.toInstant())
+
         val late = java.time.ZonedDateTime.parse("2026-11-12T23:57:00+07:00[Asia/Jakarta]")
-        val clamped = nextEmergencyRetryTime(listOf(rec("EMERGENCY")), date, late)
+        val clamped = nextEmergencyRetryTime(listOf(rec("EMERGENCY")), date, late, retryLimit = 2, intervalMinutes = 10)
         assertEquals(java.time.ZonedDateTime.parse("2026-11-12T23:58:59+07:00[Asia/Jakarta]").toInstant(), clamped?.toInstant())
     }
 
