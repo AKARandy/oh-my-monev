@@ -15,6 +15,7 @@ import id.ohmymonev.android.schedule.AlarmScheduler
 import id.ohmymonev.android.schedule.AutoFillDelegate
 import id.ohmymonev.android.schedule.AutoFillService
 import id.ohmymonev.android.schedule.NotificationFactory
+import id.ohmymonev.android.schedule.ReminderController
 import id.ohmymonev.android.schedule.TimeSettingsStore
 import id.ohmymonev.core.enginecore.EngineOutcome
 import id.ohmymonev.core.enginecore.RunRecord
@@ -110,7 +111,7 @@ class EngineAutoFillDelegate(context: Context) : AutoFillDelegate {
                     ).filter { it.isNotBlank() }.joinToString("\n"),
                 ),
             )
-            maybeScheduleRetry(record, store, settings)
+            handleEmergencyFailure(record, store, settings)
             AutoFillService.finished(appContext)
             return
         }
@@ -134,7 +135,11 @@ class EngineAutoFillDelegate(context: Context) : AutoFillDelegate {
                 detail = detail,
                 trigger = "EMERGENCY", lastStage = "preflight", verification = null)
             appendRecordSafely(store, record)
-            if (outcome == EngineOutcome.RETRYABLE_ERROR) maybeScheduleRetry(record, store, settings)
+            if (outcome == EngineOutcome.RETRYABLE_ERROR) {
+                handleEmergencyFailure(record, store, settings)
+            } else if (outcome == EngineOutcome.LOGIN_REQUIRED && settings.escalationAlarmOnFail) {
+                ReminderController.triggerEmergencyFailAlarm(appContext, todayIso)
+            }
             if (outcome != EngineOutcome.DAY_NOT_FILLABLE && outcome != EngineOutcome.ALREADY_FILLED) {
                 post(factory, NotificationFactory.NOTIF_ID_REMINDER,
                     factory.info("Laporan belum diisi", listOfNotNull(
@@ -205,7 +210,7 @@ class EngineAutoFillDelegate(context: Context) : AutoFillDelegate {
                         verification = "FAILED",
                     )
                 appendRecordSafely(store, failureRecord)
-                if (prepared.sourceUnavailable) maybeScheduleRetry(failureRecord, store, settings)
+                handleEmergencyFailure(failureRecord, store, settings)
                 post(factory, NotificationFactory.NOTIF_ID_ESCALATION, factory.info("Perbaiki laporan hari ini",
                     listOfNotNull(
                         outcome.detail,
@@ -295,7 +300,7 @@ class EngineAutoFillDelegate(context: Context) : AutoFillDelegate {
 
                         else -> {
                             post(factory, NotificationFactory.NOTIF_ID_ESCALATION, factory.escalation(finalRecord.provenanceSummary("\n")))
-                            maybeScheduleRetry(finalRecord, store, settings)
+                            handleEmergencyFailure(finalRecord, store, settings)
                         }
                     }
                 } finally {
@@ -309,22 +314,36 @@ class EngineAutoFillDelegate(context: Context) : AutoFillDelegate {
         }
     }
 
+    private suspend fun handleEmergencyFailure(record: RunRecord, store: AppStore, settings: ScheduleSettings) {
+        val retried = maybeScheduleRetry(record, store, settings)
+        if (!retried && settings.escalationAlarmOnFail &&
+            record.outcome !in setOf(EngineOutcome.ALREADY_FILLED, EngineOutcome.DAY_NOT_FILLABLE)
+        ) {
+            ReminderController.triggerEmergencyFailAlarm(appContext, record.date)
+        }
+    }
+
     /** Menyiapkan tangga coba ulang; penerima memeriksa ulang hari kerja dan jeda saat alarm menyala. */
-    private suspend fun maybeScheduleRetry(record: RunRecord, store: AppStore, settings: ScheduleSettings) {
-        if (!settings.masterEnabled) return
-        if (record.outcome !in RETRYABLE_OUTCOMES) return
+    private suspend fun maybeScheduleRetry(record: RunRecord, store: AppStore, settings: ScheduleSettings): Boolean {
+        if (!settings.masterEnabled) return false
+        if (record.outcome !in RETRYABLE_OUTCOMES) return false
         val records = store.records()
         val next = nextEmergencyRetryTime(
             records = records,
             dateIso = record.date,
             now = ZonedDateTime.now(ScheduleCalculator.asiaJakarta),
+            retryLimit = settings.escalationRetryLimit,
+            intervalMinutes = settings.escalationRetryIntervalMinutes,
         ) ?: run {
-            if (records.count { it.date == record.date && it.trigger != "MANUAL" } >= MAX_ATTEMPTS) {
+            if (settings.escalationRetryLimit > 0 &&
+                records.count { it.date == record.date && it.trigger != "MANUAL" } > settings.escalationRetryLimit
+            ) {
                 Log.w("ohmymonev", "batas percobaan tercapai: ${record.date} tidak dijadwalkan coba lagi")
             }
-            return
+            return false
         }
         AlarmScheduler.scheduleRetry(appContext, next)
+        return true
     }
 
     private fun attemptToday(store: AppStore, dateIso: String): Int =
@@ -345,7 +364,6 @@ class EngineAutoFillDelegate(context: Context) : AutoFillDelegate {
             EngineOutcome.LOCATION_CHECK_FAILS,
             EngineOutcome.SUBMIT_FAILED,
         )
-        const val MAX_ATTEMPTS = 3
     }
 
     private fun post(factory: NotificationFactory, id: Int, notification: Notification) {
@@ -362,15 +380,18 @@ internal fun nextEmergencyRetryTime(
     records: List<RunRecord>,
     dateIso: String,
     now: ZonedDateTime,
-    maxAttempts: Int = 3,
+    retryLimit: Int = 2,
+    intervalMinutes: Int = 10,
 ): ZonedDateTime? {
+    if (retryLimit == 0) return null
     val failedCount = records.count { it.date == dateIso && it.trigger != "MANUAL" }
-    if (failedCount >= maxAttempts) return null
+    if (retryLimit > 0 && failedCount > retryLimit) return null
     val date = runCatching { LocalDate.parse(dateIso) }.getOrNull() ?: return null
     val deadline = date.atTime(23, 59).atZone(ScheduleCalculator.asiaJakarta)
-    val steps = ScheduleCalculator.retryTimes(now, deadline)
-    if (steps.isEmpty()) return null
-    return steps.getOrNull((failedCount - 1).coerceAtLeast(0)) ?: steps.lastOrNull()
+    val clampLimit = deadline.minusSeconds(1)
+    if (!clampLimit.toInstant().isAfter(now.toInstant().plusSeconds(30))) return null
+    val candidate = now.plusMinutes(intervalMinutes.coerceAtLeast(5).toLong())
+    return if (candidate.toInstant().isAfter(clampLimit.toInstant())) clampLimit else candidate
 }
 
 internal fun submissionVerification(status: SiteStatus?, account: String?): String = when {

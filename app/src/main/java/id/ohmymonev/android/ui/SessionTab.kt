@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -236,9 +237,11 @@ fun SessionTab(modifier: Modifier = Modifier) {
                 if (pageLoading) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
+                val webSurfaceArgb = MaterialTheme.colorScheme.surface.toArgb()
                 AndroidView(
                     factory = { ctx ->
                         WebView(ctx).apply {
+                            setBackgroundColor(webSurfaceArgb)
                             CookieManager.getInstance().setAcceptCookie(true)
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                             isVerticalScrollBarEnabled = true
@@ -354,6 +357,9 @@ fun SessionTab(modifier: Modifier = Modifier) {
                             }
                             browser = this
                         }
+                    },
+                    update = { view ->
+                        view.setBackgroundColor(webSurfaceArgb)
                     },
                     onRelease = { view ->
                         if (browser === view) browser = null

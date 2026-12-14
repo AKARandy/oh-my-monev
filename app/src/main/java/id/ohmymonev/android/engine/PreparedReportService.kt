@@ -46,6 +46,8 @@ internal data class PreparedReport(
     /** Draf dibuat dengan bantuan model neural (tier NEURAL saat outcome() dipanggil). */
     val neural: Boolean = false,
     val reusedPreview: Boolean = false,
+    /** Tier cadangan saat AI gagal ("PREVIOUS_REPORT" atau "TEMPLATE"). */
+    val fallbackTier: String? = null,
     @kotlinx.serialization.Transient val sessionVersion: Long? = null,
 ) {
     fun outcome(): GenerationOutcome {
@@ -53,11 +55,15 @@ internal data class PreparedReport(
         if (text == null || issues.isNotEmpty()) return GenerationOutcome.Failed(
             FailureReason.INVALID_REPORT, issues.joinToString("\n"),
         )
-        val tier = when {
-            written != null || templateKey?.startsWith("TEMPLATE:") == true -> GenerationTier.TEMPLATE
-            templateKey == PreparedReportService.PREVIOUS_REPORT_KEY -> GenerationTier.PREVIOUS_REPORT
-            neural -> GenerationTier.NEURAL
-            else -> GenerationTier.CONTINUATION_RULES
+        val tier = when (fallbackTier) {
+            "TEMPLATE" -> GenerationTier.TEMPLATE
+            "PREVIOUS_REPORT" -> GenerationTier.PREVIOUS_REPORT
+            else -> when {
+                written != null || templateKey?.startsWith("TEMPLATE:") == true -> GenerationTier.TEMPLATE
+                templateKey == PreparedReportService.PREVIOUS_REPORT_KEY -> GenerationTier.PREVIOUS_REPORT
+                neural -> GenerationTier.NEURAL
+                else -> GenerationTier.CONTINUATION_RULES
+            }
         }
         return GenerationOutcome.Generated(text.report(), tier, listOf(source))
     }
@@ -99,7 +105,9 @@ internal class PreparedReportService(
 
     private suspend fun prepareLocked(force: Boolean, allowModelRun: Boolean): PreparedReport {
         val date = today()
-        val fillMode = TimeSettingsStore(context).settingsOnce().escalationSource
+        val settings = TimeSettingsStore(context).settingsOnce()
+        val fillMode = settings.escalationSource
+        val aiFallback = settings.escalationAiFallback
         val neuralMarker = neuralDoneDate()
         // Mode Otomatis: jika draf belum dibuat hari ini (atau mode bukan Otomatis), hapus cache lama sebelum membaca API.
         if (force && (fillMode != ScheduleSettings.ContentSource.AUTOMATIC || neuralMarker?.startsWith("$date|") != true)) {
@@ -110,12 +118,18 @@ internal class PreparedReportService(
         val id = profile.optString("id").takeUnless { profile.isNull("id") }.orEmpty()
         if (id.isBlank()) return failed(date, "Profil peserta belum dapat dibaca.")
         api.confirmActive()
-        val template = if (fillMode == ScheduleSettings.ContentSource.TEMPLATE) withContext(Dispatchers.IO) { store.template() } else null
+        val needTemplate = fillMode == ScheduleSettings.ContentSource.TEMPLATE ||
+            (fillMode == ScheduleSettings.ContentSource.AUTOMATIC && aiFallback == ScheduleSettings.AiFallback.TEMPLATE)
+        val template = if (needTemplate) withContext(Dispatchers.IO) { store.template() } else null
+        val templateHash = template?.let { "${it.aktivitas}\u0000${it.pelajaran}\u0000${it.kendala}".hashCode() } ?: "none"
         val templateKey = when (fillMode) {
-            ScheduleSettings.ContentSource.TEMPLATE ->
-                "TEMPLATE:" + (template?.let { "${it.aktivitas}\u0000${it.pelajaran}\u0000${it.kendala}".hashCode() } ?: "none")
+            ScheduleSettings.ContentSource.TEMPLATE -> "TEMPLATE:$templateHash"
             ScheduleSettings.ContentSource.PREVIOUS_REPORT -> PREVIOUS_REPORT_KEY
-            ScheduleSettings.ContentSource.AUTOMATIC -> "AUTOMATIC:" + ModelStore.VERSION
+            ScheduleSettings.ContentSource.AUTOMATIC -> when (aiFallback) {
+                ScheduleSettings.AiFallback.NONE -> "AUTOMATIC:${ModelStore.VERSION}"
+                ScheduleSettings.AiFallback.PREVIOUS_REPORT -> "AUTOMATIC:${ModelStore.VERSION}:FB_PREV"
+                ScheduleSettings.AiFallback.TEMPLATE -> "AUTOMATIC:${ModelStore.VERSION}:FB_TPL:$templateHash"
+            }
         }
         val neuralDone = fillMode == ScheduleSettings.ContentSource.AUTOMATIC &&
             neuralMarker == "$date|$id"
@@ -148,6 +162,7 @@ internal class PreparedReportService(
         val outcome: GenerationOutcome
         var material: SourceReport? = null
         var sourceUnavailable = false
+        var fallbackTier: String? = null
         if (fillMode == ScheduleSettings.ContentSource.AUTOMATIC && !allowModelRun) {
             // Pemicu otomatis tidak boleh menjalankan model: pratinjau dibuat lewat tombol Perbarui.
             return PreparedReport(date.toString(), id, date.toString(),
@@ -177,6 +192,10 @@ internal class PreparedReportService(
                 )
             } ?: GenerationOutcome.Failed(FailureReason.NO_SOURCE_MATERIAL, previous.message)
         } else if (fillMode == ScheduleSettings.ContentSource.AUTOMATIC) {
+            var sourceDateLocal = date
+            var sourceMessage = ""
+            var attemptOutcome: GenerationOutcome
+            var modelLoadFailure: String? = null
             var created: NeuralParaphraser? = null
             val paraphraser = try {
                 withContext(Dispatchers.IO) { paraphraserFactory().also { created = it } }
@@ -185,25 +204,81 @@ internal class PreparedReportService(
                 throw e
             } catch (_: Exception) {
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { created?.close() }
-                return failed(date, "Model otomatis rusak atau tidak dapat dimuat.")
+                modelLoadFailure = "Model otomatis rusak atau tidak dapat dimuat."
+                null
             }
-            if (paraphraser == null) {
-                sourceDate = date
-                source = "Model otomatis belum diunduh."
-                outcome = GenerationOutcome.Failed(
+            if (modelLoadFailure != null) {
+                sourceMessage = modelLoadFailure
+                attemptOutcome = GenerationOutcome.Failed(FailureReason.NO_SOURCE_MATERIAL, modelLoadFailure)
+            } else if (paraphraser == null) {
+                sourceMessage = "Model otomatis belum diunduh."
+                attemptOutcome = GenerationOutcome.Failed(
                     FailureReason.NO_SOURCE_MATERIAL,
-                    "File mode otomatis belum diunduh. Buka tab Automasi, kartu Pengisian darurat.")
+                    "File mode otomatis belum diunduh. Buka tab Automasi, kartu Pengisian darurat.",
+                )
             } else {
                 try {
-                val previous = PastReportReader(context).read(date, api, profile)
-                material = previous.material
-                sourceDate = material?.date?.let(LocalDate::parse) ?: date
-                source = previous.message
-                sourceUnavailable = previous.unavailable
-                outcome = material?.let { report -> neuralOutcome(report, paraphraser) }
-                    ?: GenerationOutcome.Failed(FailureReason.NO_SOURCE_MATERIAL, previous.message)
-                } finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { paraphraser.close() } }
+                    val previous = PastReportReader(context).read(date, api, profile)
+                    material = previous.material
+                    sourceDateLocal = material?.date?.let(LocalDate::parse) ?: date
+                    sourceMessage = previous.message
+                    sourceUnavailable = previous.unavailable
+                    attemptOutcome = material?.let { report -> neuralOutcome(report, paraphraser) }
+                        ?: GenerationOutcome.Failed(FailureReason.NO_SOURCE_MATERIAL, previous.message)
+                } finally {
+                    withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { paraphraser.close() }
+                }
             }
+            val aiInvalid = attemptOutcome !is GenerationOutcome.Generated ||
+                validationIssues(attemptOutcome.draft).isNotEmpty()
+            if (aiInvalid && !sourceUnavailable && aiFallback != ScheduleSettings.AiFallback.NONE) {
+                when (aiFallback) {
+                    ScheduleSettings.AiFallback.PREVIOUS_REPORT -> {
+                        if (material == null && (modelLoadFailure != null || paraphraser == null)) {
+                            val previous = PastReportReader(context).read(date, api, profile)
+                            material = previous.material
+                            sourceUnavailable = previous.unavailable
+                            if (material == null) {
+                                sourceMessage = previous.message
+                            }
+                        }
+                        val prevReport = material
+                        if (!sourceUnavailable && prevReport != null) {
+                            val fbOutcome = GenerationOutcome.Generated(
+                                prevReport.report(),
+                                GenerationTier.PREVIOUS_REPORT,
+                                listOf("cadangan: laporan ${prevReport.date}"),
+                            )
+                            if (validationIssues(fbOutcome.draft).isEmpty()) {
+                                attemptOutcome = fbOutcome
+                                sourceDateLocal = LocalDate.parse(prevReport.date)
+                                sourceMessage = "Cadangan: laporan ${prevReport.label()}"
+                                fallbackTier = "PREVIOUS_REPORT"
+                            }
+                        }
+                    }
+                    ScheduleSettings.AiFallback.TEMPLATE -> {
+                        if (template != null) {
+                            val fbOutcome = GeneratorPipeline(
+                                templates = { ReportDraft(template.aktivitas, template.pelajaran, template.kendala) },
+                                history = ReportHistory { null },
+                            ).generate(date)
+                            if (fbOutcome is GenerationOutcome.Generated && validationIssues(fbOutcome.draft).isEmpty()) {
+                                attemptOutcome = fbOutcome
+                                sourceDateLocal = date
+                                sourceMessage = "Cadangan: template Anda"
+                                fallbackTier = "TEMPLATE"
+                            }
+                        }
+                    }
+                    ScheduleSettings.AiFallback.NONE -> Unit
+                }
+            } else if (modelLoadFailure != null && aiFallback == ScheduleSettings.AiFallback.NONE) {
+                return failed(date, modelLoadFailure)
+            }
+            sourceDate = sourceDateLocal
+            source = sourceMessage
+            outcome = attemptOutcome
         } else {
             return failed(date, "Mode isian tidak dikenal.")
         }
@@ -212,7 +287,8 @@ internal class PreparedReportService(
         val issues = if (outcome is GenerationOutcome.Failed) listOf(outcome.detail) else validationIssues(requireNotNull(draft))
         val prepared = PreparedReport(date.toString(), id, sourceDate.toString(), source,
             draft?.let { StoredDraft(date.toString(), it.aktivitas, it.pelajaran, it.kendala) }, issues, null, material, !sourceUnavailable, sourceUnavailable, templateKey,
-            neural = (outcome as? GenerationOutcome.Generated)?.tier == GenerationTier.NEURAL)
+            neural = fallbackTier == null && (outcome as? GenerationOutcome.Generated)?.tier == GenerationTier.NEURAL,
+            fallbackTier = fallbackTier)
         // Transient API failures are retryable; only material-backed results are cached.
         if (!sourceUnavailable) withContext(Dispatchers.IO) {
             save(prepared)

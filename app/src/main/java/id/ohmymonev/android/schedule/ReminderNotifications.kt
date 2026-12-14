@@ -35,7 +35,15 @@ internal class ReminderNotifications(private val context: Context) {
             .putExtra(Settings.EXTRA_CHANNEL_ID, ALARM))
     }
 
-    fun post(key: String, title: String, detail: String, alarm: Boolean = false, normal: Boolean = false): Boolean {
+    fun post(
+        key: String,
+        title: String,
+        detail: String,
+        alarm: Boolean = false,
+        normal: Boolean = false,
+        snoozeMinutes: Int = 10,
+        allowSnooze: Boolean = true,
+    ): Boolean {
         if (!compat.areNotificationsEnabled()) return false
         val channel = when {
             alarm -> alarmChannel()
@@ -56,8 +64,10 @@ internal class ReminderNotifications(private val context: Context) {
         if (alarm) {
             builder.setCategory(NotificationCompat.CATEGORY_ALARM)
                 .addAction(0, "Hentikan", action(key, "stop"))
-                .addAction(0, "Tunda 10 menit", action(key, "snooze"))
-                .addAction(0, "Buka situs", open)
+            if (allowSnooze) {
+                builder.addAction(0, "Tunda $snoozeMinutes menit", action(key, "snooze"))
+            }
+            builder.addAction(0, "Buka situs", open)
                 .setDeleteIntent(action(key, "stop"))
         }
         // Cancel the previous quiet notice so Android can use the new channel.

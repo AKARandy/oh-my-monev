@@ -35,7 +35,7 @@ class GuardService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startAsForeground()
-        if (intent?.action in listOf("stop", "snooze")) {
+        if (intent?.action in listOf("stop", "snooze", ReminderController.ACTION_EMERGENCY_FAIL_ALARM)) {
             reminders.handle(intent)
             command?.cancel()
             command = scope.launch {

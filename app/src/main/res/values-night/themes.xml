@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.OhMyMonev" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#070708</item>
+        <item name="android:windowBackground">#070708</item>
+    </style>
+</resources>

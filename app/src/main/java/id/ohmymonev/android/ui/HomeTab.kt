@@ -24,8 +24,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -85,6 +89,7 @@ private val DATE_FORMAT = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", ID_LO
 @Composable
 internal fun HomeTab(
     onOpenSession: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
     sessionRepository: SessionRepository = SessionRepository.get(LocalContext.current),
     checkStatus: suspend (Context, LocalDate) -> SiteStatus = { context, date ->
@@ -164,7 +169,6 @@ internal fun HomeTab(
     var checkingArmed by remember { mutableStateOf(false) }
     var pratinjau by remember { mutableStateOf<PreparedReport?>(null) }
     var pratinjauLoading by remember { mutableStateOf(false) }
-    var infoExpanded by remember { mutableStateOf(false) }
     var diagnosticsExpanded by remember { mutableStateOf(false) }
 
     fun refreshPermissions() {
@@ -359,11 +363,27 @@ internal fun HomeTab(
             val formattedHeaderDate = remember(todayIso) {
                 LocalDate.parse(todayIso).format(DATE_FORMAT).uppercase(ID_LOCALE)
             }
-            Text(
-                text = formattedHeaderDate,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = formattedHeaderDate,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                IconButton(
+                    onClick = loggedClick("HomeTab:openSettings", onOpenSettings),
+                    modifier = Modifier.testTag("open-settings"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = "Pengaturan",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             val needsLogin = status?.sessionActive == false || session.signedOut
             ReportStatus(
                 status = when {
@@ -446,13 +466,6 @@ internal fun HomeTab(
             }
         }
 
-        TextButton(onClick = loggedClick("HomeTab:499") { infoExpanded = !infoExpanded }) { Text("Tentang aplikasi", style = MaterialTheme.typography.bodyMedium) }
-        if (infoExpanded) {
-            DisclaimerCard(
-                updatePhase = updatePhase,
-                onCheckUpdate = { id.ohmymonev.android.data.AppUpdateController.checkNow(context) },
-            )
-        }
         if (BuildConfig.DEBUG) {
             TextButton(onClick = loggedClick("HomeTab:502") { diagnosticsExpanded = !diagnosticsExpanded }) {
                 Text(if (diagnosticsExpanded) "Tutup alat pengujian" else "Alat pengujian")
@@ -691,80 +704,32 @@ private fun ChangelogLines(notes: String) {
     }
 }
 
-@Composable
-private fun DisclaimerCard(
-    updatePhase: id.ohmymonev.android.data.AppUpdatePhase,
-    onCheckUpdate: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Oh My Monev", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "Versi ${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TextButton(
-                    enabled = updatePhase !is id.ohmymonev.android.data.AppUpdatePhase.Checking &&
-                        updatePhase !is id.ohmymonev.android.data.AppUpdatePhase.Downloading,
-                    onClick = loggedClick("HomeTab:checkUpdate", onCheckUpdate),
-                    modifier = Modifier.testTag("check-update"),
-                ) {
-                    Text(
-                        if (updatePhase is id.ohmymonev.android.data.AppUpdatePhase.Checking) "Memeriksa…"
-                        else "Cek pembaruan",
-                    )
-                }
-            }
-            when (updatePhase) {
-                id.ohmymonev.android.data.AppUpdatePhase.UpToDate -> Text(
-                    "Sudah versi terbaru",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                is id.ohmymonev.android.data.AppUpdatePhase.Failed -> if (updatePhase.release == null) {
-                    Text(
-                        updatePhase.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                else -> Unit
-            }
-            Text(
-                "Bukan layanan resmi Kemnaker atau MagangHub. Aplikasi ini hanya mengotomatiskan " +
-                    "tindakan di akunmu sendiri. Kamu tetap bertanggung jawab atas isi laporan yang " +
-                    "terkirim. Uji pengisian sebelum mengizinkan pengiriman otomatis",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+internal enum class ReportStatusLabel(val text: String) {
+    CHECKING("Memeriksa status…"),
+    SUBMITTED("Sudah terkirim"),
+    MISSING("Belum terkirim"),
+    NOT_REQUIRED("Tidak perlu laporan"),
+    LOGIN_REQUIRED("Login untuk melanjutkan"),
+    UNAVAILABLE("Status belum dapat diperiksa"),
 }
 
-internal enum class ReportStatusLabel(val text: String, val color: Color) {
-    CHECKING("Memeriksa status…", Color(0xFF0A3D91)),
-    SUBMITTED("Sudah terkirim", Color(0xFF17613A)),
-    MISSING("Belum terkirim", Color(0xFFAA182E)),
-    NOT_REQUIRED("Tidak perlu laporan", Color(0xFF5F6570)),
-    LOGIN_REQUIRED("Login untuk melanjutkan", Color(0xFF634197)),
-    UNAVAILABLE("Status belum dapat diperiksa", Color(0xFF815300)),
+@Composable
+private fun ReportStatusLabel.color(): Color {
+    val statusColors = LocalStatusColors.current
+    return when (this) {
+        ReportStatusLabel.CHECKING -> statusColors.checking
+        ReportStatusLabel.SUBMITTED -> statusColors.success
+        ReportStatusLabel.MISSING -> statusColors.missing
+        ReportStatusLabel.NOT_REQUIRED -> statusColors.neutral
+        ReportStatusLabel.LOGIN_REQUIRED -> statusColors.loginRequired
+        ReportStatusLabel.UNAVAILABLE -> statusColors.warning
+    }
 }
 
 @Composable
 internal fun ReportStatus(status: ReportStatusLabel, canRecheck: Boolean, onRecheck: () -> Unit) {
     Text("Status laporan hari ini", style = MaterialTheme.typography.headlineMedium)
-    Text(status.text, color = status.color, style = MaterialTheme.typography.bodyLarge)
+    Text(status.text, color = status.color(), style = MaterialTheme.typography.bodyLarge)
     TextButton(onClick = loggedClick("HomeTab:573", onRecheck), enabled = canRecheck) { Text("Cek ulang") }
 }
 

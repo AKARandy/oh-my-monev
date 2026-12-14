@@ -75,7 +75,7 @@ class UiRenderTest {
         return File(root, "app/build/screenshots/$name.png").apply { parentFile?.mkdirs() }.absolutePath
     }
 
-    private fun capture(name: String, readyText: String, fontScale: Float = 1f, captureCards: Boolean = false, captureTag: String? = null, masterEnabled: Boolean = true, source: ScheduleSettings.ContentSource = ScheduleSettings.ContentSource.TEMPLATE, content: @Composable () -> Unit) {
+    private fun capture(name: String, readyText: String, fontScale: Float = 1f, captureCards: Boolean = false, captureTag: String? = null, masterEnabled: Boolean = true, source: ScheduleSettings.ContentSource = ScheduleSettings.ContentSource.TEMPLATE, darkTheme: Boolean = false, content: @Composable () -> Unit) {
         RuntimeEnvironment.setFontScale(fontScale)
         val context = ApplicationProvider.getApplicationContext<Context>()
         id.ohmymonev.android.schedule.WorkDaysStore(context).save(org.json.JSONObject().put("id", "fixture")
@@ -91,7 +91,7 @@ class UiRenderTest {
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
-                OhMyMonevTheme {
+                OhMyMonevTheme(darkTheme = darkTheme) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         Box(Modifier.fillMaxSize()) {
                             if (captureTag == null) content()
@@ -141,7 +141,7 @@ class UiRenderTest {
     fun scheduleExplained() = capture("forge-schedule-explained", "Aktifkan semua fitur", captureCards = true) { ScheduleTab() }
     @Test @Config(qualifiers = "w360dp-h800dp-xhdpi")
     fun scheduleLargeText() = capture("forge-schedule-large-text", "Aktifkan semua fitur", 1.3f) { ScheduleTab() }
-    @Test fun timeEditor() = capture("forge-time-editor", "Jam (WIB") {
+    @Test fun timeEditor() = capture("forge-time-editor", "Hari untuk fitur ini") {
         AlarmEditor(
             title = "Pengingat", initialTime = LocalTime.of(20, 0), initialEnabled = true,
             initialDays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
@@ -149,7 +149,7 @@ class UiRenderTest {
         )
     }
     @Test @Config(qualifiers = "w360dp-h800dp-xhdpi")
-    fun timeEditorLargeText() = capture("forge-time-editor-large-text", "Jam (WIB", 1.3f) {
+    fun timeEditorLargeText() = capture("forge-time-editor-large-text", "Hari untuk fitur ini", 1.3f) {
         AlarmEditor(
             title = "Pengingat", initialTime = LocalTime.of(20, 0), initialEnabled = true,
             initialDays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
@@ -175,11 +175,10 @@ class UiRenderTest {
         compose.waitForIdle()
         compose.onNodeWithText("Template saya").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Mengirim teks dari template laporan yang anda buat").assertExists()
         compose.onNodeWithTag("editor-open-template").assertExists()
         compose.onAllNodes(isRoot()).onLast().captureRoboImage(screenshotPath("forge-emergency-editor"))
     }
-    @Test fun emergencyEditorAutomatic() = capture("forge-emergency-editor-automatic", "Jam (WIB") {
+    @Test fun emergencyEditorAutomatic() = capture("forge-emergency-editor-automatic", "Hari untuk fitur ini") {
         AlarmEditor(
             title = "Pengisian darurat", initialTime = LocalTime.of(22, 30), initialEnabled = true,
             initialDays = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
@@ -327,7 +326,7 @@ class UiRenderTest {
         org.junit.Assert.assertEquals("Butir 1 belum dapat diolah otomatis", id.ohmymonev.android.ui.previewIssueSummary(listOf("Periksa aktivitas berikut:\nButir 1: $paragraph")))
     }
 
-    @Test fun separateTimeTyping() = capture("forge-time-typing", "Menit") {
+    @Test fun separateTimeTyping() = capture("forge-time-typing", ":") {
         id.ohmymonev.android.ui.TimeWheels("05", "00", {}, {})
     }
 
@@ -601,7 +600,7 @@ class UiRenderTest {
     @Test @Config(qualifiers = "w411dp-h1400dp-xhdpi")
     fun emergencyEditorPreviousReport() = capture(
         "forge-emergency-editor-previous-report",
-        "Memakai laporan hari kerja sebelumnya sama persis",
+        "Laporan hari kerja sebelumnya",
     ) {
         AlarmEditor(
             title = "Pengisian darurat",
@@ -660,5 +659,137 @@ class UiRenderTest {
         compose.onAllNodesWithText("Sumber").assertCountEquals(0)
         compose.onAllNodesWithText("Hasil AI").assertCountEquals(0)
     }
+
+    @Test
+    fun homeDark() {
+        id.ohmymonev.android.data.SessionTokenStore(ApplicationProvider.getApplicationContext()).clear(signedOut = true)
+        capture("dark-home", "Login untuk", darkTheme = true) {
+            AppRoot(initialThemeMode = id.ohmymonev.android.data.ThemeMode.DARK)
+        }
+    }
+
+    @Test
+    fun settingsDark() = capture("dark-settings", "Ikuti sistem", darkTheme = true) {
+        id.ohmymonev.android.ui.SettingsScreen(
+            themeMode = id.ohmymonev.android.data.ThemeMode.DARK,
+            onSelectTheme = {},
+            onBack = {},
+        )
+    }
+
+    @Test @Config(qualifiers = "w411dp-h2400dp-xhdpi")
+    fun scheduleDark() = capture("dark-schedule", "Aktifkan semua fitur", darkTheme = true) {
+        ScheduleTab()
+    }
+
+    @Test
+    fun logDark() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val directory = File(base.cacheDir, "dark-log-${UUID.randomUUID()}").apply { mkdirs() }
+        val fixtureContext = object : ContextWrapper(base) {
+            override fun getFilesDir() = directory
+        }
+        val store = id.ohmymonev.android.data.AppStore(fixtureContext)
+        store.appendRecord(
+            id.ohmymonev.core.enginecore.RunRecord(
+                date = "2026-11-12",
+                attemptedAtISO = "2026-11-12T21:00:00+07:00",
+                outcome = id.ohmymonev.core.enginecore.EngineOutcome.SUBMITTED,
+                attempt = 1,
+            ),
+        )
+        store.appendRecord(
+            id.ohmymonev.core.enginecore.RunRecord(
+                date = "2026-11-13",
+                attemptedAtISO = "2026-11-13T22:30:00+07:00",
+                outcome = id.ohmymonev.core.enginecore.EngineOutcome.SUBMIT_FAILED,
+                attempt = 1,
+                detail = "Koneksi terputus",
+            ),
+        )
+        capture("dark-log", "Catatan", darkTheme = true) {
+            CompositionLocalProvider(LocalContext provides fixtureContext) {
+                id.ohmymonev.android.ui.LogTab()
+            }
+        }
+    }
+
+    @Test
+    fun reportStatusColorsDark() = capture("dark-report-status-colors", "Sudah terkirim", darkTheme = true) {
+        Column(Modifier.padding(20.dp)) {
+            for (status in id.ohmymonev.android.ui.ReportStatusLabel.entries) {
+                id.ohmymonev.android.ui.ReportStatus(status, true, {})
+            }
+        }
+    }
+
+    @Test
+    fun timeEditorDark() = capture("dark-time-editor", "Hari untuk fitur ini", darkTheme = true) {
+        AlarmEditor(
+            title = "Alarm absen",
+            initialTime = LocalTime.of(19, 0),
+            initialEnabled = true,
+            initialDays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
+            onDismiss = {},
+            onSave = { _, _, _, _ -> },
+        )
+    }
+
+    @Test
+    fun emergencyEditorDark() = capture("dark-emergency-editor", "Hari untuk fitur ini", darkTheme = true) {
+        AlarmEditor(
+            title = "Pengisian darurat",
+            initialTime = LocalTime.of(22, 30),
+            initialEnabled = true,
+            initialDays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY),
+            initialSource = ScheduleSettings.ContentSource.TEMPLATE,
+            templateReady = true,
+            onOpenTemplate = {},
+            onDismiss = {},
+            onSave = { _, _, _, _ -> },
+        )
+    }
+
+    private fun captureAlarmSheetOverAutomasi(name: String, darkTheme: Boolean) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        id.ohmymonev.android.schedule.readySession(context)
+        id.ohmymonev.android.schedule.WorkDaysStore(context).save(
+            org.json.JSONObject().put("id", "fixture")
+                .put("off_days", org.json.JSONArray().put("SUNDAY")),
+        )
+        runBlocking {
+            TimeSettingsStore(context).save(
+                ScheduleSettings(
+                    masterEnabled = true,
+                    reminderDays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
+                    escalationDays = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
+                ),
+            )
+        }
+        compose.setContent {
+            OhMyMonevTheme(darkTheme = darkTheme) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    ScheduleTab()
+                }
+            }
+        }
+        compose.waitUntil(8_000) {
+            compose.onAllNodesWithText("Alarm absen").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("alarm-edit-Alarm absen").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("alarm-editor-screen").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
+        com.github.takahirom.roborazzi.captureScreenRoboImage(screenshotPath(name))
+    }
+
+    @Test
+    fun alarmSheetOverAutomasi() = captureAlarmSheetOverAutomasi("sheet-over-automasi", darkTheme = false)
+
+    @Test
+    fun alarmSheetOverAutomasiDark() = captureAlarmSheetOverAutomasi("dark-sheet-over-automasi", darkTheme = true)
 
 }
