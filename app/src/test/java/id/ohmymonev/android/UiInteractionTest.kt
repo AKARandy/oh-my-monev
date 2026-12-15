@@ -178,7 +178,11 @@ class UiInteractionTest {
         )
         compose.onNodeWithText("Simpan").assertIsNotEnabled()
 
+        compose.onNodeWithTag("editor-row-source").performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("AI (eksperimental)").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("subpage-back").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Simpan").assertIsNotEnabled()
     }
@@ -209,7 +213,11 @@ class UiInteractionTest {
         compose.waitForIdle()
         compose.onNodeWithText("Simpan").assertIsNotEnabled()
 
-        compose.onNodeWithText("Laporan hari kerja sebelumnya").performClick()
+        compose.onNodeWithTag("editor-row-source").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Laporan sebelumnya").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("subpage-back").performClick()
         compose.waitForIdle()
         org.junit.Assert.assertTrue(
             compose.onAllNodesWithText("Memakai laporan hari kerja sebelumnya sama persis").fetchSemanticsNodes().isEmpty(),
@@ -353,13 +361,13 @@ class UiInteractionTest {
 
         compose.onNodeWithText("Mode: Laporan sebelumnya").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Sumber isian (Pilih satu)").assertExists()
+        compose.onNodeWithTag("editor-row-source").assertExists()
         compose.onNodeWithText("Batal").performClick()
         compose.waitForIdle()
 
         compose.onNodeWithText("22:30").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Sumber isian (Pilih satu)").assertExists()
+        compose.onNodeWithTag("editor-row-source").assertExists()
         compose.onNodeWithText("Batal").performClick()
         compose.waitForIdle()
 
@@ -371,7 +379,7 @@ class UiInteractionTest {
 
         compose.onNodeWithText("Pengisian darurat").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Sumber isian (Pilih satu)").assertExists()
+        compose.onNodeWithTag("editor-row-source").assertExists()
     }
 
     @Test
@@ -394,6 +402,8 @@ class UiInteractionTest {
             }
         }
         compose.waitForIdle()
+        compose.onNodeWithTag("editor-row-source").performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("Template saya").performClick()
         compose.waitForIdle()
         org.junit.Assert.assertTrue(
@@ -404,6 +414,37 @@ class UiInteractionTest {
         )
         compose.onNodeWithTag("editor-open-template").assertExists()
         compose.onNodeWithText("Atur template").assertExists()
+    }
+
+    @Test
+    fun alarmAbsenDrillDownUpdatesSummaryAndCleanBackDoesNotPromptDiscard() {
+        var dismissed = 0
+        compose.setContent {
+            OhMyMonevTheme {
+                AlarmEditor(
+                    title = "Alarm absen",
+                    initialTime = LocalTime.of(20, 0),
+                    initialEnabled = true,
+                    initialDays = setOf(DayOfWeek.MONDAY),
+                    profileDays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY),
+                    onDismiss = { dismissed++ },
+                    onSave = { _, _, _, _ -> },
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("5 menit, 2x ulang").assertExists()
+        compose.onNodeWithText("Batal").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(1, dismissed)
+
+        compose.onNodeWithTag("editor-row-snooze").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("15 menit").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("subpage-back").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("15 menit, 2x ulang").assertExists()
     }
 
     @Test
@@ -462,5 +503,56 @@ class UiInteractionTest {
         compose.onNodeWithTag("settings-back").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Status laporan hari ini").assertExists()
+    }
+
+    @Test
+    fun emergencySubtitleOnlyWhenOffAndUnreadySwitchOpensSourceSubPage() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        id.ohmymonev.android.schedule.readySession(context)
+        id.ohmymonev.android.data.AppStore(context).clearTemplate()
+        runBlocking {
+            TimeSettingsStore(context).save(
+                ScheduleSettings(
+                    masterEnabled = true,
+                    escalationEnabled = false,
+                    escalationSource = ScheduleSettings.ContentSource.TEMPLATE,
+                    escalationDays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY),
+                ),
+            )
+        }
+        compose.setContent {
+            OhMyMonevTheme {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    id.ohmymonev.android.ui.ScheduleTab()
+                }
+            }
+        }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Pengisian darurat").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("alarm-inactive-subtitle-Pengisian darurat", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Kirim laporan otomatis jika lupa absen", useUnmergedTree = true).assertExists()
+
+        // Menyalakan switch saat Template belum lengkap langsung membuka sub-halaman Sumber isian.
+        compose.onNodeWithTag("alarm-toggle-Pengisian darurat").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("editor-open-template").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+
+        // Pilih sumber siap pakai, kembali ke halaman utama editor, Simpan & konfirmasi.
+        compose.onNodeWithText("Laporan sebelumnya").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("subpage-back").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Simpan").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Nyalakan kirim otomatis?").assertExists()
+        compose.onNodeWithText("Nyalakan").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("alarm-inactive-subtitle-Pengisian darurat", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
     }
 }

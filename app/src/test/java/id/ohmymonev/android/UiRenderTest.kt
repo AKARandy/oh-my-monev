@@ -110,8 +110,7 @@ class UiRenderTest {
                 compose.onAllNodesWithText(label).assertCountEquals(0)
             }
         }
-        if (!masterEnabled || name == "locked-schedule") {
-            compose.onNodeWithTag("master-toggle").assertIsNotEnabled()
+        if (name == "locked-schedule") {
             for (title in listOf("Alarm absen", "Pengisian darurat")) {
                 compose.onNodeWithTag("alarm-toggle-$title").assertIsNotEnabled()
                 compose.onNodeWithTag("alarm-edit-$title").assertIsNotEnabled()
@@ -136,15 +135,16 @@ class UiRenderTest {
 
     @Test fun home() = signedOutHome("forge-home")
     @Test @Config(qualifiers = "w411dp-h2400dp-xhdpi")
-    fun schedule() = capture("forge-schedule", "Aktifkan semua fitur") { ScheduleTab() }
+    fun schedule() = capture("forge-schedule", "Alarm absen") { ScheduleTab() }
     @Test @Config(qualifiers = "w411dp-h2400dp-xhdpi")
-    fun scheduleExplained() = capture("forge-schedule-explained", "Aktifkan semua fitur", captureCards = true) { ScheduleTab() }
+    fun scheduleExplained() = capture("forge-schedule-explained", "Alarm absen", captureCards = true) { ScheduleTab() }
     @Test @Config(qualifiers = "w360dp-h800dp-xhdpi")
-    fun scheduleLargeText() = capture("forge-schedule-large-text", "Aktifkan semua fitur", 1.3f) { ScheduleTab() }
+    fun scheduleLargeText() = capture("forge-schedule-large-text", "Alarm absen", 1.3f) { ScheduleTab() }
     @Test fun timeEditor() = capture("forge-time-editor", "Hari untuk fitur ini") {
         AlarmEditor(
             title = "Pengingat", initialTime = LocalTime.of(20, 0), initialEnabled = true,
             initialDays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
+            onOpenSoundSettings = {},
             onDismiss = {}, onSave = { _, _, _, _ -> },
         )
     }
@@ -153,6 +153,7 @@ class UiRenderTest {
         AlarmEditor(
             title = "Pengingat", initialTime = LocalTime.of(20, 0), initialEnabled = true,
             initialDays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
+            onOpenSoundSettings = {},
             onDismiss = {}, onSave = { _, _, _, _ -> },
         )
     }
@@ -173,6 +174,8 @@ class UiRenderTest {
             }
         }
         compose.waitForIdle()
+        compose.onNodeWithTag("editor-row-source").performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("Template saya").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("editor-open-template").assertExists()
@@ -187,14 +190,27 @@ class UiRenderTest {
         )
     }
     @Test @Config(qualifiers = "w411dp-h2400dp-xhdpi")
-    fun emergencyEditorDownloadModel() = capture("forge-emergency-editor-download", "Unduh AI isi otomatis") {
-        AlarmEditor(
-            title = "Pengisian darurat", initialTime = LocalTime.of(22, 30), initialEnabled = true,
-            initialDays = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
-            initialSource = ScheduleSettings.ContentSource.AUTOMATIC, autoReady = false,
-            onDownloadModel = {},
-            onDismiss = {}, onSave = { _, _, _, _ -> },
-        )
+    fun emergencyEditorDownloadModel() {
+        compose.setContent {
+            OhMyMonevTheme {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    AlarmEditor(
+                        title = "Pengisian darurat", initialTime = LocalTime.of(22, 30), initialEnabled = true,
+                        initialDays = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
+                        initialSource = ScheduleSettings.ContentSource.AUTOMATIC, autoReady = false,
+                        onDownloadModel = {},
+                        onDismiss = {}, onSave = { _, _, _, _ -> },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-row-source").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Unduh AI isi otomatis", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        compose.onAllNodes(isRoot()).onLast().captureRoboImage(screenshotPath("forge-emergency-editor-download"))
     }
     @Test fun templateDialog() = capture("forge-template-dialog", "Teks ini menjadi isi laporan") {
         id.ohmymonev.android.ui.TemplateEditor(
@@ -277,15 +293,15 @@ class UiRenderTest {
     @Test @Config(qualifiers = "w411dp-h2400dp-xhdpi")
     fun scheduleAutomaticDescriptions() = capture(
         "forge-schedule-automatic",
-        "Aktifkan semua fitur",
+        "Alarm absen",
         source = ScheduleSettings.ContentSource.AUTOMATIC,
     ) { ScheduleTab() }
 
     @Test @Config(qualifiers = "w411dp-h2400dp-xhdpi")
-    fun scheduleDisabled() = capture("forge-schedule-disabled", "Aktifkan semua fitur", captureCards = true, masterEnabled = false) { ScheduleTab() }
+    fun scheduleDisabled() = capture("forge-schedule-disabled", "Alarm absen", captureCards = true, masterEnabled = false) { ScheduleTab() }
 
     @Test @Config(qualifiers = "w360dp-h3200dp-xhdpi")
-    fun scheduleDisabledLargeText() = capture("forge-schedule-disabled-large-text", "Aktifkan semua fitur", 1.3f, captureCards = true, masterEnabled = false) { ScheduleTab() }
+    fun scheduleDisabledLargeText() = capture("forge-schedule-disabled-large-text", "Alarm absen", 1.3f, captureCards = true, masterEnabled = false) { ScheduleTab() }
 
     @Test fun configuredSchedule() = capture("forge-schedule-status", "Jadwal berikutnya", captureTag = "schedule-status") {
         id.ohmymonev.android.ui.ScheduleStatus(
@@ -300,7 +316,7 @@ class UiRenderTest {
         PratinjauCard(preview(), false, {}, holiday = true)
     }
     @Test @Config(qualifiers = "w360dp-h3200dp-xhdpi")
-    fun scheduleLargeTextExplained() = capture("forge-schedule-explained-large-text", "Aktifkan semua fitur", 1.3f, captureCards = true) { ScheduleTab() }
+    fun scheduleLargeTextExplained() = capture("forge-schedule-explained-large-text", "Alarm absen", 1.3f, captureCards = true) { ScheduleTab() }
 
 
     @androidx.compose.runtime.Composable
@@ -491,6 +507,10 @@ class UiRenderTest {
             }
         }
         compose.waitForIdle()
+        compose.onNodeWithTag("editor-row-source").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("editor-delete-model").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithTag("editor-delete-model").performScrollTo()
         compose.waitForIdle()
         compose.onNodeWithTag("editor-delete-model").assertExists()
@@ -600,7 +620,7 @@ class UiRenderTest {
     @Test @Config(qualifiers = "w411dp-h1400dp-xhdpi")
     fun emergencyEditorPreviousReport() = capture(
         "forge-emergency-editor-previous-report",
-        "Laporan hari kerja sebelumnya",
+        "Laporan sebelumnya",
     ) {
         AlarmEditor(
             title = "Pengisian darurat",
@@ -678,7 +698,7 @@ class UiRenderTest {
     }
 
     @Test @Config(qualifiers = "w411dp-h2400dp-xhdpi")
-    fun scheduleDark() = capture("dark-schedule", "Aktifkan semua fitur", darkTheme = true) {
+    fun scheduleDark() = capture("dark-schedule", "Alarm absen", darkTheme = true) {
         ScheduleTab()
     }
 
@@ -730,6 +750,7 @@ class UiRenderTest {
             initialTime = LocalTime.of(19, 0),
             initialEnabled = true,
             initialDays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
+            onOpenSoundSettings = {},
             onDismiss = {},
             onSave = { _, _, _, _ -> },
         )
@@ -748,6 +769,30 @@ class UiRenderTest {
             onDismiss = {},
             onSave = { _, _, _, _ -> },
         )
+    }
+
+    @Test
+    fun emergencyRetrySubPageDark() {
+        compose.setContent {
+            OhMyMonevTheme(darkTheme = true) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    AlarmEditor(
+                        title = "Pengisian darurat",
+                        initialTime = LocalTime.of(22, 30),
+                        initialEnabled = true,
+                        initialDays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY),
+                        initialSource = ScheduleSettings.ContentSource.PREVIOUS_REPORT,
+                        onDismiss = {},
+                        onSave = { _, _, _, _ -> },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-row-retry").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Jeda coba lagi").assertExists()
+        compose.onAllNodes(isRoot()).onLast().captureRoboImage(screenshotPath("dark-retry-subpage"))
     }
 
     private fun captureAlarmSheetOverAutomasi(name: String, darkTheme: Boolean) {

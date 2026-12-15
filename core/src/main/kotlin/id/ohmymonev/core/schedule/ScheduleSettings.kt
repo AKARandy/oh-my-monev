@@ -31,16 +31,16 @@ data class ScheduleSettings(
     val escalationEnabled: Boolean = false,
 
     /** Sumber isian pengisian darurat: templat pengguna, laporan hari kerja sebelumnya, atau lanjutan otomatis (eksperimen). Wajib pilih satu. */
-    val escalationSource: ContentSource = ContentSource.TEMPLATE,
+    val escalationSource: ContentSource = ContentSource.PREVIOUS_REPORT,
 
     /** Durasi tunda (snooze) alarm absen dalam menit: 5, 10, 15, atau 30. */
-    val reminderSnoozeMinutes: Int = 10,
+    val reminderSnoozeMinutes: Int = 5,
 
     /** Durasi maksimum dering alarm absen dalam menit: 1, 3, atau 5. */
     val reminderRingMinutes: Int = 5,
 
     /** Batas pengulangan otomatis jika alarm terlewat: 0 (Tidak), 1, 2, atau -1 (Terus). */
-    val reminderRepeatLimit: Int = 0,
+    val reminderRepeatLimit: Int = 2,
 
     /** Batas percobaan ulang pengisian darurat: 0 (Tidak), 2, 4, atau -1 (Terus). */
     val escalationRetryLimit: Int = 2,
