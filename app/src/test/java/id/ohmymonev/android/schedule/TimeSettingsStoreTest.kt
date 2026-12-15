@@ -58,10 +58,12 @@ class TimeSettingsStoreTest {
         assertEquals(ScheduleSettings(), result.await())
     }
 
-    @Test fun freshStoreStartsWithTemplateSourceAndSafeDefaults() = runBlocking {
+    @Test fun freshStoreStartsWithPreviousReportAndSafeDefaults() = runBlocking {
         val s = store.settingsOnce()
-        assertEquals(ScheduleSettings.ContentSource.TEMPLATE, s.escalationSource)
+        assertEquals(ScheduleSettings.ContentSource.PREVIOUS_REPORT, s.escalationSource)
         assertEquals(java.time.LocalTime.of(22, 30), s.escalationTime)
+        assertEquals(5, s.reminderSnoozeMinutes)
+        assertEquals(2, s.reminderRepeatLimit)
         org.junit.Assert.assertFalse(s.escalationEnabled)
     }
 
@@ -87,11 +89,11 @@ class TimeSettingsStoreTest {
         assertEquals(ScheduleSettings.ContentSource.AUTOMATIC, s.escalationSource)
     }
 
-    @Test fun invalidStoredSourceFallsBackToTemplate() = runBlocking {
+    @Test fun invalidStoredSourceFallsBackToDefaultPreviousReport() = runBlocking {
         preferences.edit {
             it[stringPreferencesKey("escalation_source")] = "FILL_AND_SUBMIT"
         }
-        assertEquals(ScheduleSettings.ContentSource.TEMPLATE, store.settingsOnce().escalationSource)
+        assertEquals(ScheduleSettings.ContentSource.PREVIOUS_REPORT, store.settingsOnce().escalationSource)
     }
 
     @Test fun featureDaysAndSourceRoundTripIndependently() = runBlocking {
@@ -114,19 +116,16 @@ class TimeSettingsStoreTest {
         assertEquals(DayOfWeek.entries.toSet(), store.settingsOnce().reminderDays)
     }
 
-    @Test fun pausingAndResumingPreservesEveryFeatureChoice() = runBlocking {
-        val original = ScheduleSettings(
-            reminderEnabled = false,
-            reminderDays = setOf(DayOfWeek.MONDAY),
-            escalationDays = setOf(DayOfWeek.FRIDAY),
-            escalationTime = java.time.LocalTime.of(22, 45),
-            escalationSource = ScheduleSettings.ContentSource.AUTOMATIC,
-        )
-        store.save(original)
-        store.save(store.settingsOnce().copy(masterEnabled = false))
-        assertEquals(original.copy(masterEnabled = false), store.settingsOnce())
-        store.save(store.settingsOnce().copy(masterEnabled = true))
-        assertEquals(original, store.settingsOnce())
+    @Test fun legacyMasterOffMigratesBothFeaturesOff() = runBlocking {
+        preferences.edit {
+            it[androidx.datastore.preferences.core.booleanPreferencesKey("master_enabled")] = false
+            it[androidx.datastore.preferences.core.booleanPreferencesKey("reminder_enabled")] = true
+            it[androidx.datastore.preferences.core.booleanPreferencesKey("escalation_enabled")] = true
+        }
+        val migrated = store.settingsOnce()
+        org.junit.Assert.assertFalse(migrated.masterEnabled)
+        org.junit.Assert.assertFalse(migrated.reminderEnabled)
+        org.junit.Assert.assertFalse(migrated.escalationEnabled)
     }
 
     @Test fun savedEmergencyIsPreservedAcrossBuilds() = runBlocking {

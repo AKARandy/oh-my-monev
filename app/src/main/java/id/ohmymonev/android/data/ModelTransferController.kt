@@ -103,7 +103,10 @@ object ModelTransferController {
                     saveMutex.withLock {
                         val latest = store.settingsOnce()
                         if (latest.escalationSource == ScheduleSettings.ContentSource.AUTOMATIC) {
-                            val disabled = latest.copy(escalationEnabled = false)
+                            val disabled = latest.copy(
+                                escalationEnabled = false,
+                                masterEnabled = latest.reminderEnabled,
+                            )
                             store.save(disabled)
                             AlarmScheduler.armAll(appContext, disabled)
                         }

@@ -5,6 +5,7 @@ package id.ohmymonev.android.ui
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -14,33 +15,47 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -61,6 +76,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -70,6 +86,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -130,6 +147,7 @@ fun ScheduleTab(
     var workingDays by remember { mutableStateOf<Set<java.time.DayOfWeek>?>(null) }
     var editing by remember { mutableStateOf<AlarmId?>(null) }
     var enableOnSave by remember { mutableStateOf(false) }
+    var escalationInitialSubPage by remember { mutableStateOf(EditorSubPage.MAIN) }
     var editingTemplate by remember { mutableStateOf(false) }
     var template by remember { mutableStateOf<ReportTemplate?>(null) }
     val session by remember { SessionRepository.get(context) }.state.collectAsState()
@@ -148,6 +166,7 @@ fun ScheduleTab(
         if (!ready) {
             editing = null
             enableOnSave = false
+            escalationInitialSubPage = EditorSubPage.MAIN
             editingTemplate = false
         }
     }
@@ -163,7 +182,6 @@ fun ScheduleTab(
     var pendingSubmit by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingAuto by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingAutoAndSubmit by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var confirmMasterOff by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         template = withContext(Dispatchers.IO) { appStore.template() }
@@ -204,14 +222,17 @@ fun ScheduleTab(
             saveMutex.withLock {
                 if (!FeatureReadiness.read(context).ready) return@withLock
                 val latest = store.settingsOnce()
-                val settings = update(latest)
+                val raw = update(latest)
+                val settings = raw.copy(masterEnabled = raw.reminderEnabled || raw.escalationEnabled)
                 if (settings == latest) return@withLock
                 store.save(settings)
                 withContext(Dispatchers.IO) {
                     AlarmScheduler.armAll(context, settings)
                     if (settings.masterEnabled) GuardService.tryEnsure(context) else GuardService.stop(context)
                 }
-                Toast.makeText(context, "Tersimpan", Toast.LENGTH_SHORT).show()
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    Toast.makeText(context, "Tersimpan", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -331,37 +352,14 @@ fun ScheduleTab(
             }
         }
 
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Aktifkan semua fitur",
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                Switch(
-                    modifier = Modifier.testTag("master-toggle"),
-                    checked = current.masterEnabled,
-                    enabled = ready && !modelBusy,
-                    onCheckedChange = { on ->
-                        if (on) save { it.copy(masterEnabled = true) } else confirmMasterOff = true
-                    },
-                )
-            }
-        }
-
         AlarmCard(
             title = "Alarm absen",
             time = current.reminderTime,
             days = workingDays?.let { current.reminderDays intersect it } ?: current.reminderDays,
             enabled = current.reminderEnabled,
-            controlsEnabled = ready && current.masterEnabled && !modelBusy,
-            effective = ready && current.reminderEnabled && current.masterEnabled,
-            paused = !ready && current.masterEnabled && current.reminderEnabled,
+            controlsEnabled = ready && !modelBusy,
+            effective = ready && current.reminderEnabled,
+            paused = !ready && current.reminderEnabled,
             onToggle = { on -> save { it.copy(reminderEnabled = on) } },
         ) {
             enableOnSave = false
@@ -370,6 +368,7 @@ fun ScheduleTab(
 
         AlarmCard(
             title = "Pengisian darurat",
+            inactiveSubtitle = "Kirim laporan otomatis jika lupa absen",
             modeBadge = when (current.escalationSource) {
                 ScheduleSettings.ContentSource.TEMPLATE -> "Mode: Template"
                 ScheduleSettings.ContentSource.PREVIOUS_REPORT -> "Mode: Laporan sebelumnya"
@@ -378,21 +377,23 @@ fun ScheduleTab(
             time = current.escalationTime,
             days = workingDays?.let { current.escalationDays intersect it } ?: current.escalationDays,
             enabled = current.escalationEnabled,
-            controlsEnabled = ready && current.masterEnabled && !modelBusy,
-            effective = ready && current.escalationEnabled && current.masterEnabled,
-            paused = !ready && current.masterEnabled && current.escalationEnabled,
+            controlsEnabled = ready && !modelBusy,
+            effective = ready && current.escalationEnabled,
+            paused = !ready && current.escalationEnabled,
             onToggle = { on ->
                 if (!on) save { it.copy(escalationEnabled = false) }
                 else if (current.escalationSource == ScheduleSettings.ContentSource.AUTOMATIC && !modelReady ||
                     current.escalationSource == ScheduleSettings.ContentSource.TEMPLATE && template == null
                 ) {
                     enableOnSave = true
+                    escalationInitialSubPage = EditorSubPage.SOURCE
                     editing = AlarmId.ESCALATION
                 }
                 else pendingSubmit = { save { it.copy(escalationEnabled = true) } }
             },
         ) {
             enableOnSave = false
+            escalationInitialSubPage = EditorSubPage.MAIN
             editing = AlarmId.ESCALATION
         }
 
@@ -508,6 +509,7 @@ fun ScheduleTab(
             initialEnabled = enableOnSave || current.escalationEnabled,
             initialDays = current.escalationDays,
             initialSource = current.escalationSource,
+            initialSubPage = escalationInitialSubPage,
             templateReady = template != null,
             autoReady = modelReady && modelProgress == null,
             modelProgress = modelProgress,
@@ -525,6 +527,7 @@ fun ScheduleTab(
             onDismiss = {
                 editing = null
                 enableOnSave = false
+                escalationInitialSubPage = EditorSubPage.MAIN
             },
             onSave = { _, _, _, _ -> },
             onSaveWithExtras = { time, enabled, days, source, extras ->
@@ -544,6 +547,7 @@ fun ScheduleTab(
                     }
                     editing = null
                     enableOnSave = false
+                    escalationInitialSubPage = EditorSubPage.MAIN
                 }
                 when {
                     source == ScheduleSettings.ContentSource.AUTOMATIC &&
@@ -576,10 +580,10 @@ fun ScheduleTab(
     if (ready && pendingAutoAndSubmit != null) {
         AlertDialog(
             onDismissRequest = { pendingAutoAndSubmit = null },
-            title = { Text("Pakai otomatis dan nyalakan kirim otomatis?") },
+            title = { Text("Pakai AI dan nyalakan kirim otomatis?") },
             text = {
                 Text(
-                    "Sistem melanjutkan laporan hari kerja sebelumnya. Aplikasi mengisi formulir, mencentang kotak pernyataan, lalu mengirim laporan ke situs. Cek preview di Beranda sebelum mengaktifkan",
+                    "AI menulis ulang laporan sebelumnya secara offline di ponsel, lalu mengirimnya otomatis ke situs. Cek Preview di Beranda sebelum mengaktifkan",
                 )
             },
             confirmButton = {
@@ -597,17 +601,17 @@ fun ScheduleTab(
     if (ready && pendingAuto != null) {
         AlertDialog(
             onDismissRequest = { pendingAuto = null },
-            title = { Text("Pakai otomatis?") },
+            title = { Text("Pakai AI (eksperimental)?") },
             text = {
                 Text(
-                    "Sistem melanjutkan laporan hari kerja sebelumnya. Cek preview di Beranda sebelum mengaktifkan",
+                    "AI menulis ulang laporan sebelumnya secara offline di ponsel. Cek Preview di Beranda sebelum mengaktifkan",
                 )
             },
             confirmButton = {
                 TextButton(onClick = loggedClick("ScheduleTab:408") {
                     pendingAuto?.invoke()
                     pendingAuto = null
-                }) { Text("Paham, pakai otomatis") }
+                }) { Text("Paham, pakai AI") }
             },
             dismissButton = {
                 TextButton(onClick = loggedClick("ScheduleTab:414") { pendingAuto = null }) { Text("Batal") }
@@ -621,8 +625,7 @@ fun ScheduleTab(
             title = { Text("Nyalakan kirim otomatis?") },
             text = {
                 Text(
-                    "Aplikasi mengisi formulir. Aplikasi mencentang kotak pernyataan. " +
-                        "Aplikasi lalu mengirim laporan ke situs. Periksa laporan sebelum mengizinkan pengiriman otomatis",
+                    "Aplikasi mengisi formulir, mencentang pernyataan, lalu mengirim laporan ke situs. Cek Preview di Beranda sebelum mengaktifkan",
                 )
             },
             confirmButton = {
@@ -633,27 +636,6 @@ fun ScheduleTab(
             },
             dismissButton = {
                 TextButton(onClick = loggedClick("ScheduleTab:436") { pendingSubmit = null }) { Text("Batal") }
-            },
-        )
-    }
-
-    if (ready && confirmMasterOff) {
-        AlertDialog(
-            onDismissRequest = { confirmMasterOff = false },
-            title = { Text("Matikan kedua fitur?") },
-            text = {
-                Text(
-                    "Alarm absen dan Pengisian darurat dimatikan. Anda tetap dapat mengisi melalui Beranda",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = loggedClick("ScheduleTab:451") {
-                    save { it.copy(masterEnabled = false) }
-                    confirmMasterOff = false
-                }) { Text("Ya, matikan") }
-            },
-            dismissButton = {
-                TextButton(onClick = loggedClick("ScheduleTab:457") { confirmMasterOff = false }) { Text("Batal") }
             },
         )
     }
@@ -676,7 +658,9 @@ fun ScheduleTab(
                     withContext(Dispatchers.IO) { appStore.saveTemplate(saved) }
                     template = saved
                     editingTemplate = false
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
                     Toast.makeText(context, "Tersimpan", Toast.LENGTH_SHORT).show()
+                }
                 }
             },
             onClear = {
@@ -693,14 +677,16 @@ fun ScheduleTab(
 }
 
 internal data class AlarmEditorExtras(
-    val snoozeMinutes: Int = 10,
+    val snoozeMinutes: Int = 5,
     val ringMinutes: Int = 5,
-    val repeatLimit: Int = 0,
+    val repeatLimit: Int = 2,
     val retryLimit: Int = 2,
     val retryIntervalMinutes: Int = 10,
     val aiFallback: ScheduleSettings.AiFallback = ScheduleSettings.AiFallback.NONE,
     val alarmOnFail: Boolean = true,
 )
+
+internal enum class EditorSubPage { MAIN, SNOOZE, RING, SOURCE, RETRY }
 
 @Composable
 internal fun AlarmEditor(
@@ -709,14 +695,15 @@ internal fun AlarmEditor(
     initialEnabled: Boolean,
     initialDays: Set<DayOfWeek>,
     initialSource: ScheduleSettings.ContentSource? = null,
+    initialSubPage: EditorSubPage = EditorSubPage.MAIN,
     templateReady: Boolean = true,
     autoReady: Boolean = true,
     modelProgress: Int? = null,
     modelError: String? = null,
     profileDays: Set<DayOfWeek>? = null,
-    initialSnoozeMinutes: Int = 10,
+    initialSnoozeMinutes: Int = 5,
     initialRingMinutes: Int = 5,
-    initialRepeatLimit: Int = 0,
+    initialRepeatLimit: Int = 2,
     onOpenSoundSettings: (() -> Unit)? = null,
     initialRetryLimit: Int = 2,
     initialRetryIntervalMinutes: Int = 10,
@@ -733,33 +720,23 @@ internal fun AlarmEditor(
 ) {
     var days by remember(title, initialTime, initialEnabled, initialDays, initialSource) { mutableStateOf(initialDays) }
     var source by remember(title, initialTime, initialEnabled, initialDays, initialSource) {
-        mutableStateOf(initialSource ?: ScheduleSettings.ContentSource.TEMPLATE)
+        mutableStateOf(initialSource ?: ScheduleSettings.ContentSource.PREVIOUS_REPORT)
     }
     var snoozeMinutes by remember(title, initialSnoozeMinutes) { mutableStateOf(initialSnoozeMinutes) }
     var ringMinutes by remember(title, initialRingMinutes) { mutableStateOf(initialRingMinutes) }
     var repeatLimit by remember(title, initialRepeatLimit) { mutableStateOf(initialRepeatLimit) }
+    var lastActiveRepeat by remember(title) { mutableStateOf(if (initialRepeatLimit != 0) initialRepeatLimit else 2) }
     var retryLimit by remember(title, initialRetryLimit) { mutableStateOf(initialRetryLimit) }
+    var lastActiveRetry by remember(title) { mutableStateOf(if (initialRetryLimit != 0) initialRetryLimit else 2) }
     var retryIntervalMinutes by remember(title, initialRetryIntervalMinutes) { mutableStateOf(initialRetryIntervalMinutes) }
     var aiFallback by remember(title, initialAiFallback) { mutableStateOf(initialAiFallback) }
     var alarmOnFail by remember(title, initialAlarmOnFail) { mutableStateOf(initialAlarmOnFail) }
+    var subPage by remember(title, initialSubPage) { mutableStateOf(initialSubPage) }
     val context = LocalContext.current
     val resolvedProfileDays = profileDays ?: remember(context) {
         id.ohmymonev.android.schedule.WorkDaysStore(context).days()
     }
     val editorScrollState = rememberScrollState()
-    var templateScrollTrigger by remember { mutableStateOf(0) }
-    LaunchedEffect(templateScrollTrigger) {
-        if (templateScrollTrigger > 0) {
-            androidx.compose.runtime.withFrameNanos { }
-            editorScrollState.animateScrollTo(
-                value = editorScrollState.maxValue,
-                animationSpec = androidx.compose.animation.core.tween(
-                    durationMillis = 350,
-                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
-                ),
-            )
-        }
-    }
     var hour by remember(title, initialTime, initialEnabled, initialDays, initialSource) {
         mutableStateOf(initialTime.hour.toString().padStart(2, '0'))
     }
@@ -832,7 +809,7 @@ internal fun AlarmEditor(
     val daysSection: @Composable () -> Unit = {
         Text(
             "Hari untuk fitur ini",
-            fontSize = 20.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
         )
@@ -840,7 +817,7 @@ internal fun AlarmEditor(
         if (effectiveDays.isEmpty()) {
             Text(
                 if (days.isEmpty()) "Pilih minimal satu hari" else "Semua hari yang dipilih sedang libur. Pilih hari kerja",
-                fontSize = 18.sp,
+                fontSize = 16.sp,
                 color = if (days.isEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
             )
         }
@@ -862,203 +839,96 @@ internal fun AlarmEditor(
                         .fillMaxWidth()
                         .scrollIndicator(editorScrollState)
                         .verticalScroll(editorScrollState)
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     daysSection()
-                    if (initialSource != null) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text("Sumber isian (Pilih satu)", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                        SourceOption(
-                            "Template saya",
-                            selected = source == ScheduleSettings.ContentSource.TEMPLATE,
-                        ) {
-                            source = ScheduleSettings.ContentSource.TEMPLATE
-                            templateScrollTrigger++
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    if (initialSource == null) {
+                        val snoozeSubtitle = when (repeatLimit) {
+                            0 -> "Tunda $snoozeMinutes menit, tidak diulang"
+                            -1 -> "$snoozeMinutes menit, terus"
+                            else -> "$snoozeMinutes menit, ${repeatLimit}x ulang"
                         }
-                        SourceOption(
-                            "Laporan hari kerja sebelumnya",
-                            selected = source == ScheduleSettings.ContentSource.PREVIOUS_REPORT,
-                        ) { source = ScheduleSettings.ContentSource.PREVIOUS_REPORT }
-                        SourceOption(
-                            "AI (eksperimental)",
-                            selected = source == ScheduleSettings.ContentSource.AUTOMATIC,
-                        ) { source = ScheduleSettings.ContentSource.AUTOMATIC }
-                        if (source == ScheduleSettings.ContentSource.AUTOMATIC) {
-                            Text(
-                                "Menulis ulang laporan hari kerja sebelumnya dengan kalimat berbeda. Berisiko",
-                                fontSize = 18.sp,
-                                lineHeight = 26.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (templateBlocked) {
-                            Text(
-                                "Template belum lengkap",
-                                fontSize = 18.sp,
-                                lineHeight = 26.sp,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                        if (source == ScheduleSettings.ContentSource.TEMPLATE && onOpenTemplate != null) {
-                            OutlinedButton(
-                                onClick = loggedClick("ScheduleTab:editorOpenTemplate", onOpenTemplate),
-                                modifier = Modifier.fillMaxWidth().testTag("editor-open-template"),
-                            ) { Text(if (templateReady) "Ubah template" else "Atur template", fontSize = 18.sp) }
-                        }
-                        if (source == ScheduleSettings.ContentSource.AUTOMATIC && !autoReady) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            Text(
-                                "Cara kerja: aplikasi membaca laporan terakhir Anda, lalu menyusun ulang kalimatnya di ponsel (offline) agar tidak persis sama",
-                                fontSize = 18.sp,
-                                lineHeight = 26.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                "Perlu unduh AI offline (${ModelStore.DOWNLOAD_SIZE_MB} MB) satu kali. Dapat dihapus kapan saja",
-                                fontSize = 18.sp,
-                                lineHeight = 26.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            when {
-                                modelProgress != null -> {
-                                    Text(
-                                        if (modelProgress == 100) "Memeriksa AI…" else "Mengunduh AI… $modelProgress%",
-                                        fontSize = 18.sp,
-                                        lineHeight = 26.sp,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    if (onCancelDownload != null) {
-                                        TextButton(onClick = loggedClick("ScheduleTab:cancelEditorDownload", onCancelDownload)) {
-                                            Text("Batalkan", fontSize = 18.sp)
-                                        }
-                                    }
-                                }
-                                onDownloadModel != null -> Button(
-                                    onClick = loggedClick("ScheduleTab:578", onDownloadModel),
-                                    modifier = Modifier.fillMaxWidth().testTag("download-model"),
-                                ) { Text(if (modelError == null) "Unduh AI isi otomatis" else "Coba lagi", fontSize = 18.sp) }
-                            }
-                            modelError?.let {
-                                Text(it, fontSize = 18.sp, lineHeight = 26.sp, color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                        if (source == ScheduleSettings.ContentSource.AUTOMATIC && autoReady) {
-                            onDeleteModel?.let {
-                                TextButton(
-                                    onClick = loggedClick("ScheduleTab:editorDeleteModel", it),
-                                    modifier = Modifier.testTag("editor-delete-model"),
-                                ) {
-                                    Text("Hapus AI isi otomatis", fontSize = 18.sp)
-                                }
-                            }
-                            modelDeleteError?.let {
-                                Text(it, fontSize = 18.sp, lineHeight = 26.sp, color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text(
-                            "Coba lagi jika gagal",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
+                        EditorSummaryRow(
+                            title = "Tunda & ulangi",
+                            subtitle = snoozeSubtitle,
+                            subtitleColor = if (repeatLimit != 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            rowTestTag = "editor-row-snooze",
+                            switchChecked = repeatLimit != 0,
+                            switchTestTag = "editor-toggle-snooze",
+                            onSwitchChange = { on ->
+                                repeatLimit = if (on) lastActiveRepeat else 0
+                            },
+                            onClick = { subPage = EditorSubPage.SNOOZE },
                         )
-                        SegmentedPillRow(
-                            options = listOf(0 to "Tidak", 2 to "2x", 4 to "4x", -1 to "Terus"),
-                            selected = retryLimit,
-                            onSelect = { retryLimit = it },
+                        EditorSummaryRow(
+                            title = "Durasi dering",
+                            subtitle = "$ringMinutes menit",
+                            subtitleColor = MaterialTheme.colorScheme.primary,
+                            rowTestTag = "editor-row-ring",
+                            showDivider = onOpenSoundSettings != null,
+                            onClick = { subPage = EditorSubPage.RING },
                         )
-                        if (retryLimit != 0) {
-                            Text(
-                                "Jeda coba lagi",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            SegmentedPillRow(
-                                options = listOf(5 to "5 mnt", 10 to "10 mnt", 15 to "15 mnt", 30 to "30 mnt"),
-                                selected = retryIntervalMinutes,
-                                onSelect = { retryIntervalMinutes = it },
-                            )
-                        }
-                        if (source == ScheduleSettings.ContentSource.AUTOMATIC) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            Text(
-                                "Cadangan jika AI gagal kirim",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            SegmentedPillRow(
-                                options = listOf(
-                                    ScheduleSettings.AiFallback.NONE to "Mati",
-                                    ScheduleSettings.AiFallback.PREVIOUS_REPORT to "Laporan kemarin",
-                                    ScheduleSettings.AiFallback.TEMPLATE to "Template",
-                                ),
-                                selected = aiFallback,
-                                onSelect = { aiFallback = it },
-                            )
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Text(
-                                "Bunyikan alarm jika semua gagal",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Switch(
-                                checked = alarmOnFail,
-                                onCheckedChange = { alarmOnFail = it },
-                                modifier = Modifier.testTag("editor-alarm-on-fail"),
+                        if (onOpenSoundSettings != null) {
+                            EditorSummaryRow(
+                                title = "Suara dan getar",
+                                subtitle = "Pengaturan notifikasi Android",
+                                subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                rowTestTag = "editor-sound-settings",
+                                showDivider = false,
+                                onClick = onOpenSoundSettings,
                             )
                         }
                     } else {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text(
-                            "Tunda",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        SegmentedPillRow(
-                            options = listOf(5 to "5 mnt", 10 to "10 mnt", 15 to "15 mnt", 30 to "30 mnt"),
-                            selected = snoozeMinutes,
-                            onSelect = { snoozeMinutes = it },
-                        )
-                        Text(
-                            "Durasi dering",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        SegmentedPillRow(
-                            options = listOf(1 to "1 mnt", 3 to "3 mnt", 5 to "5 mnt"),
-                            selected = ringMinutes,
-                            onSelect = { ringMinutes = it },
-                        )
-                        Text(
-                            "Ulangi jika terlewat",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        SegmentedPillRow(
-                            options = listOf(0 to "Tidak", 1 to "1x", 2 to "2x", -1 to "Terus"),
-                            selected = repeatLimit,
-                            onSelect = { repeatLimit = it },
-                        )
-                        if (onOpenSoundSettings != null) {
-                            OutlinedButton(
-                                onClick = loggedClick("ScheduleTab:editorSoundSettings", onOpenSoundSettings),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("editor-sound-settings"),
-                            ) { Text("Suara dan getar", fontSize = 16.sp) }
+                        val sourceSubtitle = when {
+                            templateBlocked -> "Template belum lengkap"
+                            autoBlocked -> "AI belum diunduh"
+                            source == ScheduleSettings.ContentSource.TEMPLATE -> "Template saya"
+                            source == ScheduleSettings.ContentSource.PREVIOUS_REPORT -> "Laporan sebelumnya"
+                            aiFallback == ScheduleSettings.AiFallback.PREVIOUS_REPORT -> "AI, cadangan Laporan sebelumnya"
+                            aiFallback == ScheduleSettings.AiFallback.TEMPLATE -> "AI, cadangan Template"
+                            else -> "AI (eksperimental)"
                         }
+                        val sourceColor = if (templateBlocked || autoBlocked) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        }
+                        EditorSummaryRow(
+                            title = "Sumber isian",
+                            subtitle = sourceSubtitle,
+                            subtitleColor = sourceColor,
+                            rowTestTag = "editor-row-source",
+                            onClick = { subPage = EditorSubPage.SOURCE },
+                        )
+                        val retrySubtitle = when (retryLimit) {
+                            0 -> "Mati"
+                            -1 -> "$retryIntervalMinutes menit, terus"
+                            else -> "$retryIntervalMinutes menit, ${retryLimit}x"
+                        }
+                        EditorSummaryRow(
+                            title = "Coba lagi jika gagal",
+                            subtitle = retrySubtitle,
+                            subtitleColor = if (retryLimit != 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            rowTestTag = "editor-row-retry",
+                            switchChecked = retryLimit != 0,
+                            switchTestTag = "editor-toggle-retry",
+                            onSwitchChange = { on ->
+                                retryLimit = if (on) lastActiveRetry else 0
+                            },
+                            onClick = { subPage = EditorSubPage.RETRY },
+                        )
+                        EditorSummaryRow(
+                            title = "Alarm jika gagal total",
+                            subtitle = if (alarmOnFail) "Aktif" else "Mati",
+                            subtitleColor = if (alarmOnFail) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            showDivider = false,
+                            switchChecked = alarmOnFail,
+                            switchTestTag = "editor-alarm-on-fail",
+                            onSwitchChange = { alarmOnFail = it },
+                            onClick = { alarmOnFail = !alarmOnFail },
+                        )
                     }
                 }
             }
@@ -1087,28 +957,268 @@ internal fun AlarmEditor(
         actionButtonsRow(Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
     }
 
-    BackHandler(onBack = requestDismiss)
+    BackHandler {
+        if (subPage != EditorSubPage.MAIN) {
+            subPage = EditorSubPage.MAIN
+        } else {
+            requestDismiss()
+        }
+    }
     Surface(
         modifier = Modifier.fillMaxSize().testTag("alarm-editor-screen"),
         color = MaterialTheme.colorScheme.background,
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .weight(2f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                wheelSection(Modifier.fillMaxWidth())
+        AnimatedContent(
+            targetState = subPage,
+            transitionSpec = {
+                if (targetState != EditorSubPage.MAIN) {
+                    (slideInHorizontally(tween(220)) { it / 5 } + fadeIn(tween(180))) togetherWith
+                        (slideOutHorizontally(tween(180)) { -it / 6 } + fadeOut(tween(150)))
+                } else {
+                    (slideInHorizontally(tween(220)) { -it / 5 } + fadeIn(tween(180))) togetherWith
+                        (slideOutHorizontally(tween(180)) { it / 6 } + fadeOut(tween(150)))
+                }
+            },
+            label = "editor-subpage",
+        ) { page ->
+            when (page) {
+                EditorSubPage.MAIN -> {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(2f)
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            wheelSection(Modifier.fillMaxWidth())
+                        }
+                        optionsCard(
+                            Modifier
+                                .weight(3f)
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                        bottomActionsBar()
+                    }
+                }
+                EditorSubPage.SNOOZE -> {
+                    SubPageScaffold(
+                        title = "Tunda & ulangi",
+                        onBack = { subPage = EditorSubPage.MAIN },
+                    ) {
+                        SubPageSectionLabel("Jeda tunda")
+                        SubPageCard {
+                            RadioChoiceList(
+                                options = listOf(5 to "5 menit", 10 to "10 menit", 15 to "15 menit", 30 to "30 menit"),
+                                selected = snoozeMinutes,
+                                onSelect = { snoozeMinutes = it },
+                            )
+                        }
+                        SubPageSectionLabel("Ulangi jika terlewat")
+                        SubPageCard {
+                            RadioChoiceList(
+                                options = listOf(0 to "Tidak", 1 to "1x", 2 to "2x", -1 to "Terus"),
+                                selected = repeatLimit,
+                                onSelect = { next ->
+                                    repeatLimit = next
+                                    if (next != 0) lastActiveRepeat = next
+                                },
+                            )
+                        }
+                    }
+                }
+                EditorSubPage.RING -> {
+                    SubPageScaffold(
+                        title = "Durasi dering",
+                        onBack = { subPage = EditorSubPage.MAIN },
+                    ) {
+                        SubPageCard {
+                            RadioChoiceList(
+                                options = listOf(1 to "1 menit", 3 to "3 menit", 5 to "5 menit"),
+                                selected = ringMinutes,
+                                onSelect = { ringMinutes = it },
+                            )
+                        }
+                    }
+                }
+                EditorSubPage.SOURCE -> {
+                    SubPageScaffold(
+                        title = "Sumber isian",
+                        onBack = { subPage = EditorSubPage.MAIN },
+                    ) {
+                        SubPageSectionLabel("Pilih satu")
+                        SubPageCard {
+                            RadioChoiceList(
+                                options = listOf(
+                                    ScheduleSettings.ContentSource.TEMPLATE to "Template saya",
+                                    ScheduleSettings.ContentSource.PREVIOUS_REPORT to "Laporan sebelumnya",
+                                    ScheduleSettings.ContentSource.AUTOMATIC to "AI (eksperimental)",
+                                ),
+                                selected = source,
+                                onSelect = { source = it },
+                            )
+                            if (source == ScheduleSettings.ContentSource.TEMPLATE) {
+                                if (templateBlocked) {
+                                    Text(
+                                        "Template belum lengkap",
+                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                                        fontSize = 15.sp,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                                if (onOpenTemplate != null) {
+                                    OutlinedButton(
+                                        onClick = loggedClick("ScheduleTab:editorOpenTemplate", onOpenTemplate),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp)
+                                            .testTag("editor-open-template"),
+                                    ) { Text(if (templateReady) "Ubah template" else "Atur template", fontSize = 16.sp) }
+                                }
+                            }
+                        }
+                        if (source == ScheduleSettings.ContentSource.AUTOMATIC) {
+                            SubPageCard {
+                                Column(
+                                    modifier = Modifier.padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        "Menulis ulang laporan sebelumnya dengan kalimat berbeda. Berisiko",
+                                        fontSize = 15.sp,
+                                        lineHeight = 22.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (!autoReady) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                        Text(
+                                            "Cara kerja: aplikasi membaca laporan terakhir Anda, lalu menyusun ulang kalimatnya di ponsel (offline) agar tidak persis sama",
+                                            fontSize = 15.sp,
+                                            lineHeight = 22.sp,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            "Perlu unduh AI offline (${ModelStore.DOWNLOAD_SIZE_MB} MB) satu kali. Dapat dihapus kapan saja",
+                                            fontSize = 14.sp,
+                                            lineHeight = 20.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        when {
+                                            modelProgress != null -> {
+                                                Text(
+                                                    if (modelProgress == 100) "Memeriksa AI…" else "Mengunduh AI… $modelProgress%",
+                                                    fontSize = 16.sp,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                                if (onCancelDownload != null) {
+                                                    TextButton(onClick = loggedClick("ScheduleTab:cancelEditorDownload", onCancelDownload)) {
+                                                        Text("Batalkan", fontSize = 16.sp)
+                                                    }
+                                                }
+                                            }
+                                            onDownloadModel != null -> Button(
+                                                onClick = loggedClick("ScheduleTab:578", onDownloadModel),
+                                                modifier = Modifier.fillMaxWidth().testTag("download-model"),
+                                            ) { Text(if (modelError == null) "Unduh AI isi otomatis" else "Coba lagi", fontSize = 16.sp) }
+                                        }
+                                        modelError?.let {
+                                            Text(it, fontSize = 14.sp, color = MaterialTheme.colorScheme.error)
+                                        }
+                                    } else {
+                                        onDeleteModel?.let {
+                                            TextButton(
+                                                onClick = loggedClick("ScheduleTab:editorDeleteModel", it),
+                                                modifier = Modifier.testTag("editor-delete-model"),
+                                            ) {
+                                                Text("Hapus AI isi otomatis", fontSize = 16.sp)
+                                            }
+                                        }
+                                        modelDeleteError?.let {
+                                            Text(it, fontSize = 14.sp, color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                            }
+                            SubPageSectionLabel("Cadangan jika AI gagal kirim")
+                            SubPageCard {
+                                RadioChoiceList(
+                                    options = listOf(
+                                        ScheduleSettings.AiFallback.NONE to "Mati",
+                                        ScheduleSettings.AiFallback.PREVIOUS_REPORT to "Laporan sebelumnya",
+                                        ScheduleSettings.AiFallback.TEMPLATE to "Template",
+                                    ),
+                                    selected = aiFallback,
+                                    onSelect = { aiFallback = it },
+                                )
+                            }
+                        }
+                    }
+                }
+                EditorSubPage.RETRY -> {
+                    val retryEnabled = retryLimit != 0
+                    SubPageScaffold(
+                        title = "Coba lagi jika gagal",
+                        onBack = { subPage = EditorSubPage.MAIN },
+                    ) {
+                        val onToggleRetry = loggedClick("ScheduleTab:retryMaster") {
+                            retryLimit = if (retryEnabled) 0 else lastActiveRetry
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .toggleable(
+                                    value = retryEnabled,
+                                    role = Role.Switch,
+                                    onValueChange = { onToggleRetry() },
+                                ),
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    if (retryEnabled) "Aktif" else "Mati",
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (retryEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Switch(
+                                    checked = retryEnabled,
+                                    onCheckedChange = null,
+                                    modifier = Modifier.testTag("subpage-retry-switch"),
+                                )
+                            }
+                        }
+                        SubPageSectionLabel("Jeda coba lagi")
+                        SubPageCard(enabled = retryEnabled) {
+                            RadioChoiceList(
+                                options = listOf(5 to "5 menit", 10 to "10 menit", 15 to "15 menit", 30 to "30 menit"),
+                                selected = retryIntervalMinutes,
+                                enabled = retryEnabled,
+                                onSelect = { retryIntervalMinutes = it },
+                            )
+                        }
+                        SubPageSectionLabel("Batas coba")
+                        SubPageCard(enabled = retryEnabled) {
+                            RadioChoiceList(
+                                options = listOf(2 to "2x", 4 to "4x", -1 to "Terus"),
+                                selected = if (retryEnabled) retryLimit else lastActiveRetry,
+                                enabled = retryEnabled,
+                                onSelect = { next ->
+                                    retryLimit = next
+                                    lastActiveRetry = next
+                                },
+                            )
+                        }
+                    }
+                }
             }
-            optionsCard(
-                Modifier
-                    .weight(3f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            bottomActionsBar()
         }
     }
     if (confirmUnsaved) {
@@ -1333,6 +1443,7 @@ private fun AlarmCard(
     effective: Boolean,
     controlsEnabled: Boolean,
     paused: Boolean = false,
+    inactiveSubtitle: String? = null,
     modeBadge: String? = null,
     detail: String? = null,
     extraContent: (@Composable () -> Unit)? = null,
@@ -1357,15 +1468,31 @@ private fun AlarmCard(
             modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    title,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = textColor,
-                )
-                Switch(checked = enabled, onCheckedChange = onToggle, enabled = controlsEnabled, modifier = Modifier.testTag("alarm-toggle-$title"))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        title,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = textColor,
+                    )
+                    Switch(checked = enabled, onCheckedChange = onToggle, enabled = controlsEnabled, modifier = Modifier.testTag("alarm-toggle-$title"))
+                }
+                AnimatedVisibility(
+                    visible = !enabled && !inactiveSubtitle.isNullOrBlank(),
+                    enter = expandVertically(tween(180)) + fadeIn(tween(160)),
+                    exit = shrinkVertically(tween(150)) + fadeOut(tween(120)),
+                ) {
+                    Text(
+                        inactiveSubtitle.orEmpty(),
+                        modifier = Modifier.testTag("alarm-inactive-subtitle-$title"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Column(
                 modifier = Modifier
@@ -1415,7 +1542,6 @@ private fun AlarmCard(
                 val inactiveNote = when {
                     effective -> null
                     paused -> "Jadwal dijeda"
-                    enabled -> "Semua fitur nonaktif"
                     else -> null
                 }
                 if (inactiveNote != null) {
@@ -1559,23 +1685,186 @@ private fun RowScope.OptionPill(
 }
 
 @Composable
-private fun <T> SegmentedPillRow(
+private fun EditorSummaryRow(
+    title: String,
+    subtitle: String,
+    subtitleColor: androidx.compose.ui.graphics.Color,
+    rowTestTag: String? = null,
+    showDivider: Boolean = true,
+    switchChecked: Boolean? = null,
+    switchTestTag: String? = null,
+    onSwitchChange: ((Boolean) -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val clickModifier = if (rowTestTag != null) Modifier.testTag(rowTestTag) else Modifier
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .then(clickModifier)
+                    .clickable(onClick = loggedClick("ScheduleTab:summaryRow", onClick))
+                    .padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    title,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    subtitle,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = subtitleColor,
+                    maxLines = 2,
+                )
+            }
+            if (switchChecked != null && onSwitchChange != null) {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 10.dp)
+                        .width(1.dp)
+                        .height(26.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant),
+                )
+                Switch(
+                    checked = switchChecked,
+                    onCheckedChange = onSwitchChange,
+                    modifier = if (switchTestTag != null) Modifier.testTag(switchTestTag) else Modifier,
+                )
+            } else {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clickable(onClick = loggedClick("ScheduleTab:summaryChevron", onClick)),
+                )
+            }
+        }
+        if (showDivider) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+    }
+}
+
+@Composable
+private fun SubPageScaffold(
+    title: String,
+    onBack: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val scroll = rememberScrollState()
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 8.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = loggedClick("ScheduleTab:subpageBack", onBack),
+                modifier = Modifier.testTag("subpage-back"),
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = "Kembali",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .scrollIndicator(scroll)
+                .verticalScroll(scroll)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun SubPageSectionLabel(text: String) {
+    Text(
+        text,
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun SubPageCard(
+    enabled: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.42f),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), content = content)
+    }
+}
+
+@Composable
+private fun <T> RadioChoiceList(
     options: List<Pair<T, String>>,
     selected: T,
+    enabled: Boolean = true,
     onSelect: (T) -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        options.forEach { (value, label) ->
-            val onOptionClick = loggedClick("ScheduleTab:pill") { onSelect(value) }
-            OptionPill(
-                label = label,
+    options.forEachIndexed { index, (value, label) ->
+        val onChoiceClick = loggedClick("ScheduleTab:radioChoice") { onSelect(value) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .toggleable(
+                    value = value == selected,
+                    enabled = enabled,
+                    role = Role.RadioButton,
+                    onValueChange = { onChoiceClick() },
+                )
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(
                 selected = value == selected,
-                role = Role.RadioButton,
-                fontSizeSp = 13,
-                onClick = onOptionClick,
+                onClick = null,
+                enabled = enabled,
+            )
+            Text(
+                label,
+                modifier = Modifier.padding(start = 12.dp).weight(1f),
+                fontSize = 16.sp,
+                lineHeight = 22.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        if (index < options.lastIndex) {
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
             )
         }
     }
@@ -1621,23 +1910,7 @@ private fun DayChipsRow(
     }
 }
 
-/** Pilihan sumber bersifat radio: satu yang terpilih, wajib memilih satu. */
-@Composable
-private fun SourceOption(label: String, selected: Boolean, enabled: Boolean = true, onSelect: () -> Unit) {
-    val labelColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
-            selected = selected,
-            role = Role.RadioButton,
-            enabled = enabled,
-            onClick = loggedClick("ScheduleTab:850", onSelect),
-        ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = null, enabled = enabled)
-        Text(label, modifier = Modifier.padding(start = 8.dp).weight(1f), fontSize = 20.sp, lineHeight = 28.sp, color = labelColor)
-    }
-}
+
 
 
 @Composable

@@ -84,15 +84,18 @@ class TimeSettingsStore internal constructor(private val dataStore: DataStore<Pr
 
         private fun build(prefs: Preferences): ScheduleSettings {
             val legacyDays = activeDays(prefs[Keys.ACTIVE_DAYS])
+            val storedMaster = prefs[Keys.MASTER_ENABLED]
+            val reminderEnabled = if (storedMaster == false) false else (prefs[Keys.REMINDER_ENABLED] ?: DEFAULT.reminderEnabled)
+            val escalationEnabled = if (storedMaster == false) false else (prefs[Keys.ESCALATION_ENABLED] ?: DEFAULT.escalationEnabled)
             return ScheduleSettings(
                 reminderTime = minutesOfDay(prefs, Keys.REMINDER_MINUTES, DEFAULT.reminderTime),
                 escalationTime = minutesOfDay(prefs, Keys.ESCALATION_MINUTES, DEFAULT.escalationTime),
                 reminderDays = readDays(prefs[Keys.REMINDER_DAYS], legacyDays),
                 escalationDays = readDays(prefs[Keys.ESCALATION_DAYS], legacyDays),
                 escalationSource = prefs[Keys.ESCALATION_SOURCE]?.toSourceOrNull() ?: DEFAULT.escalationSource,
-                masterEnabled = prefs[Keys.MASTER_ENABLED] ?: DEFAULT.masterEnabled,
-                reminderEnabled = prefs[Keys.REMINDER_ENABLED] ?: DEFAULT.reminderEnabled,
-                escalationEnabled = prefs[Keys.ESCALATION_ENABLED] ?: DEFAULT.escalationEnabled,
+                masterEnabled = if (storedMaster == false) false else (reminderEnabled || escalationEnabled),
+                reminderEnabled = reminderEnabled,
+                escalationEnabled = escalationEnabled,
                 reminderSnoozeMinutes = prefs[Keys.REMINDER_SNOOZE_MINUTES]?.takeIf { it in ALLOWED_SNOOZE } ?: DEFAULT.reminderSnoozeMinutes,
                 reminderRingMinutes = prefs[Keys.REMINDER_RING_MINUTES]?.takeIf { it in ALLOWED_RING } ?: DEFAULT.reminderRingMinutes,
                 reminderRepeatLimit = prefs[Keys.REMINDER_REPEAT_LIMIT]?.takeIf { it in ALLOWED_REMINDER_REPEAT } ?: DEFAULT.reminderRepeatLimit,

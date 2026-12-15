@@ -22,7 +22,11 @@ class ScheduleSettingsTest {
     }
 
     @Test
-    fun `default source is the user template, never the risky automatic`() {
-        assertEquals(ScheduleSettings.ContentSource.TEMPLATE, ScheduleSettings().escalationSource)
+    fun `default source is previous report and defaults match`() {
+        val s = ScheduleSettings()
+        assertEquals(ScheduleSettings.ContentSource.PREVIOUS_REPORT, s.escalationSource)
+        assertEquals(5, s.reminderSnoozeMinutes)
+        assertEquals(2, s.reminderRepeatLimit)
+        assertEquals(10, s.escalationRetryIntervalMinutes)
     }
 }
